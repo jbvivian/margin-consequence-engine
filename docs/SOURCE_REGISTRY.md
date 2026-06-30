@@ -1,0 +1,38 @@
+# Source Registry
+
+Every external data source the engine is permitted to ingest from, with intended use, access method, and confidence tier. A source not listed here should not be wired into the engine without first being added here — this list is the gate, not a changelog.
+
+## Price and market data
+
+| Source | Provides | Access | Auth | Cadence | Confidence tier |
+|---|---|---|---|---|---|
+| USDA AMS Market News | Cash grain bids, local basis | Public API / scrape | None | Daily | Confirmed observation |
+| CME/CBOT futures (corn ZC, soybean ZS) | Futures settlement prices — basis for smoothed price derivation (EMA, 7-day average) | Delayed quotes free; bulk historical typically licensed | None for delayed; license for bulk | Daily (settlement) | Confirmed observation |
+| EIA (U.S. Energy Information Administration) | No. 2 diesel retail price (drives the fuel/diesel driver) | Public API | Free API key required | Weekly | Confirmed observation |
+
+## Cost and production data
+
+| Source | Provides | Access | Auth | Cadence | Confidence tier |
+|---|---|---|---|---|---|
+| University of Illinois farmdoc | Itemized central Illinois corn/soybean cost budgets by productivity tier (fertilizer, pesticide, seed, drying, machinery depreciation, power, overhead) — the primary source for the cost side of the central IL ledger and conversion table | Published spreadsheets/PDFs, no API | None | Updated periodically through the year, annual full revision | High confidence (published, citable methodology) |
+| USDA NASS QuickStats | Yield estimates, planted/harvested acreage | Public API | Free API key required | In-season updates, annual final | Confirmed observation |
+| USDA ERS Commodity Costs and Returns | National/regional cost-of-production estimates, used as a cross-check against farmdoc's county-level numbers | Public, downloadable XLSX/CSV | None | Periodic revision | Confirmed observation (cross-check only, not primary) |
+
+## Weather and logistics
+
+| Source | Provides | Access | Auth | Cadence | Confidence tier |
+|---|---|---|---|---|---|
+| NOAA | Precipitation, degree days, drought monitor | Public API | None | Daily | Confirmed observation |
+| U.S. Army Corps of Engineers | Mississippi River stage/level data, feeds the river/logistics driver | Public | None | Daily | Confirmed observation |
+
+## Macro and event sources (v1: manually curated)
+
+Per Guardrail 10 ("must not browse freely and summarize agriculture news without ledger context"), source events in v1 are **hand-entered**, not auto-ingested. A source event is only created when it can be mapped to a specific driver and ledger line at entry time. Candidate outlets for manually curated events: USDA WASDE and Crop Progress reports, Reuters/AP agriculture wire, Federal Reserve releases (for the interest-rate driver). Automated ingestion of these is out of scope until Phase 6 (First Ingestion Workers) at the earliest, and shared-event processing (Phase 7) must exist before any automated source is added here as "approved."
+
+## Notes on the smoothing waterfall and source limits
+
+Guardrail 2.5 specifies VWAP → 14-day EMA → 7-day average → raw (flagged) as the smoothing preference order. True volume-weighted average price for regional cash grain is not reliably available from free public sources — expect the engine to run primarily on EMA/7-day-average in practice, with VWAP used only where a source genuinely provides volume data (e.g., certain CME futures feeds). This is a known, accepted gap, not a bug — the waterfall's `raw, flagged` fallback exists precisely so the system is honest when a higher tier isn't available, per Guardrail 2.9 (no fake precision).
+
+## Adding a new source
+
+A new source may only be added to this registry — and only then wired into a conversion record — once it has: a defined access method, an auth/cost note, an update cadence, an assigned confidence tier, and an explicit mapping to at least one driver or ledger line. Sources without an assigned confidence tier must not feed a `crop_margin_snapshot` calculation.

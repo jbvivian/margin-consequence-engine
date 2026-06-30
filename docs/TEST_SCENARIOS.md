@@ -1,0 +1,29 @@
+# Test Scenarios
+
+Seven scenario fixtures the deterministic engine must produce correct, expected behavior for (Phase 4 — Unit & Scenario Tests). Each fixture is a shared source event; the expected corn and soy impacts must arise from **one** event split into crop-specific impact vectors per Guardrail 2.7, never two independently generated narratives.
+
+| Fixture | Scenario type | Driver category | Expected corn impact | Expected soy impact | Rotation effect | Urgency gate |
+|---|---|---|---|---|---|---|
+| `nitrogen_shock.json` | Fertilizer shock | Input cost | Margin ↓ (high N demand) | Margin ~ neutral (soybeans fix their own N) | Soy favored (corn bears nearly all N cost) | High if >$20/acre impact |
+| `diesel_spike.json` | Fuel shock | Input cost | Margin ↓ (drying, tillage) | Margin ↓ (similar) | Neutral (symmetric impact) | High if >$10/acre impact |
+| `strong_jobs_report.json` | Interest rate | Capital cost | Margin ↓ (operating capital cost ↑) | Margin ↓ (similar) | Neutral (symmetric) | Medium (lagged effect) |
+| `river_disruption.json` | Basis/logistics | Output price | Margin ↓ (basis widens) | Margin ↓ (basis widens more for exports) | Corn slightly favored (domestic ethanol) | High if >$0.15/bu basis move |
+| `soybean_trade_shock.json` | Trade/export | Output price | Margin neutral | Margin ↓↓ (export demand hit) | Corn favored (soy relative disadvantage) | High (immediate price impact) |
+| `ethanol_demand_weakness.json` | Corn demand | Output price | Margin ↓↓ (ethanol demand down) | Margin neutral | Soy favored (corn relative disadvantage) | High if >$0.10/bu implied price |
+| `july_drought_risk.json` | Weather/yield | Production risk | Yield risk ↑ (pollination stage) | Yield risk ↑ (pod fill stage) | Depends on timing and severity | High during critical growth stages |
+
+Fixture files live at `/backend/fixtures/<name>.json`.
+
+## Why nitrogen_shock is corrected from an earlier draft
+
+Soybeans are a legume and fix their own nitrogen — they receive little to no nitrogen fertilizer in practice. An earlier draft of this fixture had soy margin moving down on a nitrogen shock, which would have trained the engine to claim a soybean cost impact that doesn't exist agronomically. The corrected expectation (soy ~neutral, corn bears nearly all the cost, soy favored on rotation) is the one to build and test against.
+
+## What "passing" means for each fixture
+
+A fixture passes when:
+1. Exactly one `source_event` and one `event_driver_impacts` record are created — not two.
+2. Two distinct `crop_driver_impact_vectors` are produced (one per crop) from that single event.
+3. The direction and rough magnitude of each crop's impact matches the table above.
+4. The rotation effect (which crop is favored, or neutral) matches the table above.
+5. The urgency gate fires only when the stated dollar/price threshold is crossed — not based on the fixture's narrative content.
+6. No fixture produces a dollar-precision impact without a valid conversion record; where the underlying signal can't be defensibly normalized, the expected output is Directional Pressure Only, not an invented number.
