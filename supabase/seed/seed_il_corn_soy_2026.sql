@@ -48,10 +48,22 @@ where rs.name = '50/50 Corn-Soybean Rotation'
 on conflict (rotation_id, crop_id) do nothing;
 
 insert into rotation_thresholds (rotation_id, crop_year_id, threshold_type, value, source, confidence)
-select rs.id, cy.id, 'ratio_pivot_reference', 2.5,
-       'Historic soy:corn price ratio benchmark (rule of thumb; see farmdoc rotation discussions). Subordinate reference only per ARCHITECTURE_GUARDRAILS.',
-       'Medium confidence'
-from rotation_systems rs, crop_years cy
+select rs.id, cy.id, v.ttype, v.val, v.src, v.conf
+from rotation_systems rs, crop_years cy,
+     (values
+       ('ratio_pivot_reference', 2.5,
+        'Historic soy:corn price ratio benchmark (rule of thumb; see farmdoc rotation discussions). Subordinate reference only per ARCHITECTURE_GUARDRAILS.',
+        'Medium confidence'),
+       -- Posture neutral bands: |spread| within the band => neutral for that
+       -- comparison metric. Engineering defaults, tunable without code changes
+       -- (ARCHITECTURE_GUARDRAILS: no thresholds hardcoded in Python).
+       ('posture_neutral_band_return_per_acre', 10.0,
+        'Engineering default: raw return spreads within +/-$10/acre are treated as rotation-neutral. Tunable.',
+        'Manual input'),
+       ('posture_neutral_band_roi', 0.01,
+        'Engineering default: ROI spreads within +/-1 percentage point are treated as rotation-neutral. Tunable.',
+        'Manual input')
+     ) as v(ttype, val, src, conf)
 where rs.name = '50/50 Corn-Soybean Rotation' and cy.year = 2026
 on conflict (rotation_id, crop_year_id, threshold_type) do nothing;
 
