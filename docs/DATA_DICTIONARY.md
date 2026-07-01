@@ -35,7 +35,7 @@ Each line item carries a unit, a quantity, a price, and a conversion multiplier 
 | Total Cost Per Acre | operating cost + ownership cost + overhead + land rent | |
 | Operating Cost Per Acre | seed + fertilizer + chemicals + fuel + repairs + drying + storage + crop insurance + hired labor (+ operating interest if in source ledger) | Excludes land rent, fixed overhead, machinery depreciation |
 | Operating Capital Base | seed + fertilizer + chemicals + fuel + repairs + hired labor + drying + storage + crop insurance | Excludes land rent, fixed overhead, machinery depreciation; may exclude interest to avoid double-counting |
-| Expected Revenue Per Acre | expected yield × smoothed price | |
+| Expected Revenue Per Acre | expected yield × smoothed price | Gov't payments (ARC/PLC) & insurance proceeds excluded — carried as `include_in_metrics = false` ledger lines for reconciliation only |
 | Expected Return Per Acre | expected revenue per acre − **total** cost per acre, shock-adjusted | Headline profit number |
 | Margin Buffer | expected revenue per acre − **operating** cost per acre | Cushion above the cash/variable-cost floor |
 | Pivot Distance (corn) | −(Raw Return Spread) ÷ corn expected yield | $/bu corn must move to reach crossover |

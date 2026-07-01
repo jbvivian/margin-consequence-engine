@@ -64,7 +64,7 @@ Ingest raw observation or source event → store immutable raw record → classi
 
 **Operating Capital Base** — The working-capital-intensive portion of operating cost used for capital-efficiency comparison. By default: seed, fertilizer, chemicals, fuel, repairs, hired labor, drying, storage, and crop insurance. Excludes land rent, fixed overhead, machinery depreciation, and may exclude interest expense to avoid double-counting the cost of capital.
 
-**Expected Revenue Per Acre** — Expected yield × smoothed crop price.
+**Expected Revenue Per Acre** — Expected yield × smoothed crop price. Government commodity payments (e.g., ARC/PLC) and crop insurance proceeds are **not** part of this metric: they are carried as ledger lines flagged `include_in_metrics = false`, kept for reconciliation against published budgets (e.g., farmdoc gross revenue) and the audit trail, but excluded from Expected Revenue and Expected Return calculations. Comparisons against farmdoc's "farmer return" will therefore differ by exactly the flagged amounts — that difference is deliberate and auditable, not an error.
 
 **Expected Return Per Acre** — Expected revenue per acre minus **total** cost per acre, adjusted by normalized shock impacts where applicable. The headline profit number.
 
