@@ -22,11 +22,17 @@ Defines every entity, ledger concept, driver, and metric used by the engine. Thi
 
 ## Enterprise ledger line items (MVP)
 
-Revenue: corn revenue, soybean revenue.
+Revenue: `corn_revenue`, `soybean_revenue`, `government_payments` (ARC/PLC — `include_in_metrics = false`; reconciles to source gross revenue but excluded from Expected Revenue Per Acre, see Ledger Math).
 
-Cost: nitrogen, phosphorus, potash, seed, chemical, diesel, drying, labor, land cost, machinery, interest expense, storage, hauling.
+Cost, `cost_class = operating`: `nitrogen`, `phosphorus`, `potash`, `chemicals`, `seed`, `drying`, `storage`, `crop_insurance`, `machinery_repairs`, `diesel_fuel`, `hired_labor`, `interest_operating`.
 
-Each line item carries a unit, a quantity, a price, and a conversion multiplier connecting it back to a raw observation.
+Cost, `cost_class = overhead`: `machine_hire_lease`, `utilities`, `light_vehicle`, `building_repair_rent`, `farm_insurance`, `misc_overhead`.
+
+Cost, `cost_class = ownership`: `machinery_depreciation`, `building_depreciation`.
+
+Cost, `cost_class = land`: `land_rent`.
+
+This is the granular category set actually seeded from the farmdoc budget line items (`enterprise_ledger_lines.category`), not a summary — it supersedes any earlier abbreviated list. Each line item carries a unit, a quantity, a price, and — where applicable — a conversion multiplier connecting it back to a raw observation.
 
 ## Ledger math (full definitions in `ARCHITECTURE_GUARDRAILS.md` — summarized here for quick lookup)
 
@@ -55,6 +61,7 @@ Each line item carries a unit, a quantity, a price, and a conversion multiplier 
 | USD_PER_GALLON | Diesel prices |
 | USD_PER_ACRE | All normalized ledger impacts — the common output unit of the conversion table |
 | LB_PER_ACRE | Application rates (e.g., nitrogen per acre) |
+| GALLON_PER_ACRE | Application rates (e.g., diesel usage per acre) |
 | BUSHELS_PER_ACRE | Expected yield |
 | PERCENT | Return on operating capital, interest rates |
 

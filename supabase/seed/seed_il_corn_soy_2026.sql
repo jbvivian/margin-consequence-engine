@@ -179,7 +179,7 @@ from enterprise_ledgers l
 join crops c on c.id = l.crop_id and c.code = 'CORN'
 cross join (values
   ('expected_yield', 241.0, 'BUSHELS_PER_ACRE', 'farmdoc 2026 budgets (rev. Jan 2026), central IL high-productivity, corn-after-soybeans', 'High confidence'),
-  ('expected_price',   4.25, 'USD_PER_BUSHEL',  'farmdoc 2026 budgets price assumption — initial smoothed-price stand-in until derived metrics exist (Phase 6)', 'Seeded'),
+  ('expected_price',   4.25, 'USD_PER_BUSHEL',  'farmdoc 2026 budgets price assumption — initial smoothed-price stand-in until derived metrics exist (Phase 6)', 'Seeded demo data'),
   ('nitrogen_application_rate', 180.0, 'LB_PER_ACRE', 'Typical central IL corn-after-soybeans rate, consistent with U of I MRTN guidance (~160-200)', 'Medium confidence'),
   ('diesel_usage', 6.0, 'GALLON_PER_ACRE', 'farmdoc machinery cost estimates, corn tillage+plant+harvest', 'Medium confidence')
 ) as v(atype, val, unit, src, conf);
@@ -190,7 +190,7 @@ from enterprise_ledgers l
 join crops c on c.id = l.crop_id and c.code = 'SOY'
 cross join (values
   ('expected_yield', 76.0, 'BUSHELS_PER_ACRE', 'farmdoc 2026 budgets (rev. Jan 2026), central IL high-productivity, soybeans-after-corn', 'High confidence'),
-  ('expected_price', 10.40, 'USD_PER_BUSHEL',  'farmdoc 2026 budgets price assumption — initial smoothed-price stand-in until derived metrics exist (Phase 6)', 'Seeded'),
+  ('expected_price', 10.40, 'USD_PER_BUSHEL',  'farmdoc 2026 budgets price assumption — initial smoothed-price stand-in until derived metrics exist (Phase 6)', 'Seeded demo data'),
   ('nitrogen_application_rate', 0.0, 'LB_PER_ACRE', 'Soybeans fix their own nitrogen (legume) — no N applied', 'High confidence'),
   ('diesel_usage', 4.5, 'GALLON_PER_ACRE', 'farmdoc machinery cost estimates, soybean tillage+plant+harvest', 'Medium confidence')
 ) as v(atype, val, unit, src, conf);
