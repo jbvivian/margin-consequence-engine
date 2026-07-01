@@ -42,11 +42,12 @@ Tracked in the project's master asset list / dashboard (external to this repo). 
 ## Repo layout (target — not all present yet)
 
 ```
-/docs                  This documentation set
-/db                     SQL migrations (01_core_schema.sql ... 07_briefing_schema.sql) — Phase 1
+/docs                   This documentation set
+/supabase/migrations    SQL migrations (00_extensions.sql … 07_briefing_schema.sql) — Phase 1
+/supabase/seed          Seed data (central IL corn/soy ledgers, test events) — Phase 1
 /backend                Pydantic schemas, deterministic engine, fixtures, ingestion workers
 /backend/fixtures       Test scenario fixtures (see docs/TEST_SCENARIOS.md)
-/frontend                Minimal UI reading snapshots only — Phase 5
+/frontend               Minimal UI reading snapshots only — Phase 5
 .env.example            Required environment variables, annotated by build phase
 ```
 

@@ -13,7 +13,7 @@ Defines every entity, ledger concept, driver, and metric used by the engine. Thi
 | Enterprise Ledger | The baseline economic model — revenue and cost line items — for one crop, one region, one crop year. Without it the engine knows a price changed but cannot say what that means for per-acre economics. |
 | Ledger Line Item | A single revenue or cost line within an enterprise ledger (e.g., nitrogen, diesel, land rent). |
 | Driver | A category of external signal that can move a ledger line (fertilizer, fuel, weather, trade policy, etc.). |
-| Conversion Multiplier / Formula | The explicit, sourced record that translates a raw signal in its native unit into a dollar-per-acre ledger impact. Never hardcoded — see Guardrail 2.8. |
+| Conversion Multiplier | The explicit, sourced record — in the single `conversion_multipliers` table, which carries a `method`/`formula` column for non-linear cases — that translates a raw signal in its native unit into a dollar-per-acre ledger impact. Never hardcoded — see Guardrail 2.8. |
 | Source Event | A single observed external occurrence (a price move, a headline, a report). Processed once, then split per Guardrail 2.7. |
 | Crop-Specific Impact Vector | The result of applying one source event to one crop's ledger — magnitude, direction, confidence. |
 | Consequence | A structured, classified output: affected entity, direction, severity, time horizon, confidence, evidence, assumptions, alternative explanations, recommended review action. |
@@ -72,7 +72,7 @@ Margin pressure, revenue risk, yield risk, input cost pressure, working capital 
 
 ## Schema-to-entity map
 
-This is the bridge between the conceptual entities above and the actual Postgres tables (full DDL lives in the migration files under `/db`, sequenced per `BUILD_SEQUENCE.md`).
+This is the bridge between the conceptual entities above and the actual Postgres tables (full DDL lives in the migration files under `/supabase/migrations`, sequenced per `BUILD_SEQUENCE.md`).
 
 | Table | Category | Maps to entity |
 |---|---|---|
@@ -87,7 +87,7 @@ This is the bridge between the conceptual entities above and the actual Postgres
 | `ledger_assumptions` | Ledger | Yield/price/cost assumptions and sources |
 | `drivers` | Driver | Driver |
 | `driver_metadata` | Driver | Driver timing, lag, materiality, decision windows |
-| `conversion_multipliers` | Driver | Conversion Multiplier (Rule of the Conversion Table) |
+| `conversion_multipliers` | Driver | Conversion Multiplier (Rule of the Conversion Table); carries a `method`/`formula` column for non-linear conversions |
 | `price_series` | Time Series | Named raw time series |
 | `price_observations` | Time Series | Raw, immutable observation (Guardrail 2.3) |
 | `price_derived_metrics` | Time Series | 7-day avg, 14-day EMA, spot shock, basis (Guardrail 2.4) |

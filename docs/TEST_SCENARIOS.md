@@ -27,3 +27,7 @@ A fixture passes when:
 4. The rotation effect (which crop is favored, or neutral) matches the table above.
 5. The urgency gate fires only when the stated dollar/price threshold is crossed — not based on the fixture's narrative content.
 6. No fixture produces a dollar-precision impact without a valid conversion record; where the underlying signal can't be defensibly normalized, the expected output is Directional Pressure Only, not an invented number.
+
+## Where the thresholds live
+
+The dollar/price thresholds in the Urgency Gate column above (e.g., `>$20/acre`, `>$10/acre`, `>$0.15/bu`) are **not hardcoded in `materiality.py`**. They are seeded into `driver_metadata` (per-driver `materiality_threshold`) and read at runtime, consistent with the "no hardcoded thresholds" principle in `ARCHITECTURE_GUARDRAILS.md` (see also the `rotation_thresholds` table for posture/pivot references). Changing a gate means updating seed data, not code — and the tests assert the gate fires off the seeded threshold, not off a literal in the engine.

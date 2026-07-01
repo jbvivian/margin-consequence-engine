@@ -17,6 +17,8 @@ Every external data source the engine is permitted to ingest from, with intended
 | University of Illinois farmdoc | Itemized central Illinois corn/soybean cost budgets by productivity tier (fertilizer, pesticide, seed, drying, machinery depreciation, power, overhead) — the primary source for the cost side of the central IL ledger and conversion table | Published spreadsheets/PDFs, no API | None | Updated periodically through the year, annual full revision | High confidence (published, citable methodology) |
 | USDA NASS QuickStats | Yield estimates, planted/harvested acreage | Public API | Free API key required | In-season updates, annual final | Confirmed observation |
 | USDA ERS Commodity Costs and Returns | National/regional cost-of-production estimates, used as a cross-check against farmdoc's county-level numbers | Public, downloadable XLSX/CSV | None | Periodic revision | Confirmed observation (cross-check only, not primary) |
+| Fertilizer price (manual/CSV) | Nitrogen, phosphorus, potash prices — feeds the fertilizer driver and the `nitrogen_shock` test scenario | No reliable free public API for regional fertilizer pricing exists; entered manually or via CSV import (DTN/Profercy-style indices, or farmdoc's published price series) per `fertilizer_manual.py` (Phase 6) | None (manual) | Manual, as available | Manual input — flag accordingly, never treat as Confirmed observation |
+| Interest-rate proxy (Federal Reserve / FRED) | Operating loan rate proxy — feeds the interest/working-capital driver and the `strong_jobs_report` test scenario | Public API (FRED) | Free API key required | Weekly/as released | Confirmed observation |
 
 ## Weather and logistics
 
