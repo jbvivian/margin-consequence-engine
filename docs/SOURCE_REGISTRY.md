@@ -6,7 +6,7 @@ Every external data source the engine is permitted to ingest from, with intended
 
 | Source | Provides | Access | Auth | Cadence | Confidence tier |
 |---|---|---|---|---|---|
-| USDA AMS Market News | Cash grain bids, local basis | Public API / scrape | None | Daily | Confirmed observation |
+| USDA AMS Market News | Cash grain bids, local basis (Illinois Grain Bids, report 3192) | MARS/MyMarketNews API (`marsapi.ams.usda.gov`) | Free API key required (verified: every MARS endpoint, incl. `/help`, returns 403 without one — corrected from an earlier "None" entry) | Daily | Confirmed observation |
 | CME/CBOT futures (corn ZC, soybean ZS) | Futures settlement prices — basis for smoothed price derivation (EMA, 7-day average) | Delayed quotes free; bulk historical typically licensed | None for delayed; license for bulk | Daily (settlement) | Confirmed observation |
 | EIA (U.S. Energy Information Administration) | No. 2 diesel retail price (drives the fuel/diesel driver) | Public API | Free API key required | Weekly | Confirmed observation |
 
@@ -24,8 +24,13 @@ Every external data source the engine is permitted to ingest from, with intended
 
 | Source | Provides | Access | Auth | Cadence | Confidence tier |
 |---|---|---|---|---|---|
-| NOAA | Precipitation, degree days, drought monitor | Public API | None | Daily | Confirmed observation |
+| U.S. Drought Monitor (USDM) | Drought category by county (`weather_yield` driver's confirmation metric) | Public REST API (`usdmdataservices.unl.edu`) | None (verified keyless) | Weekly (published Thursdays) | Confirmed observation |
+| NOAA Climate Data Online (CDO) | Precipitation, degree days | Public API | Free token required (verified — corrected from an earlier "None" entry) | Daily | Not yet wired in; USDM covers the driver's actual confirmation metric for v1 |
 | U.S. Army Corps of Engineers | Mississippi River stage/level data, feeds the river/logistics driver | Public | None | Daily | Confirmed observation |
+
+## Auth corrections (Phase 6)
+
+Two rows above were corrected from an earlier draft that listed "None" for auth. Building the actual Phase 6 ingestion workers surfaced the truth by testing live: USDA AMS's modern API (MARS/MyMarketNews) returns 403 on every endpoint, including its own help page, without a key; NOAA's Climate Data Online API documents a required token outright. Neither was caught earlier because Phase 0–5 never made a live external call — this is the first phase that does. U.S. Drought Monitor's separate, keyless REST service was substituted for NOAA CDO because it directly serves the one confirmation metric `driver_metadata` actually specifies for `weather_yield` (drought category), so v1 ships without blocking on a NOAA token; CDO remains available as a future addition once precipitation/degree-day data is needed for something more than confirmation.
 
 ## Macro and event sources (v1: manually curated)
 

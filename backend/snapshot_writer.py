@@ -8,11 +8,15 @@ alters them (Guardrail 2.11).
 Snapshots are derived state: recalculable, upserted per (crop, region, year,
 date) — unlike price_observations, which are raw and append-only.
 
-Smoothed price source, v1: the seeded expected_price ledger assumption stands
-in for the smoothing waterfall until Phase 6 wires price_derived_metrics
-(VWAP -> 14d EMA -> 7d avg -> raw flagged, Guardrail 2.5). The snapshot's
-confidence label carries that honesty: baseline snapshots are 'Seeded demo
-data', not 'Confirmed observation'.
+Smoothed price source (Guardrail 2.5 waterfall, VWAP -> 14d EMA -> 7d avg):
+tried first via derived_metrics.get_smoothed_price against each crop's cash-
+bid series (populated once usda_ams_illinois_grain.py has run — Phase 6).
+Falls back to the seeded expected_price ledger assumption when no derived
+metric exists yet for that series, which is the honest v1 state before the
+ingestion worker has run. Each crop snapshot's own `confidence` reflects
+which source actually answered: 'Normalized estimate' when a real derived
+metric was used, 'Seeded demo data' when it fell back to the assumption —
+never a single blanket label papering over the difference.
 """
 
 from datetime import date
@@ -23,9 +27,18 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from backend import data_access as da
+from backend.derived_metrics import get_smoothed_price
 from backend.engine import CropEconomics, RotationEconomics, compute_crop_economics, compute_rotation
 from backend.enums import ConfidenceLevel, Direction, UrgencyStatus
 from backend.schemas import CropMarginSnapshotRead, RotationMarginSnapshotRead
+
+# Canonical cash-bid series names — must match what usda_ams_illinois_grain.py
+# (Phase 6) writes into price_series, so the waterfall lookup here finds them
+# the moment that worker has run.
+CASH_BID_SERIES = {
+    "CORN": "central_il_corn_cash_bid",
+    "SOY": "central_il_soybean_cash_bid",
+}
 
 _URGENCY_RANK = {
     UrgencyStatus.NONE: 0,
@@ -98,6 +111,7 @@ def write_snapshots(
 
         econ: dict[str, CropEconomics] = {}
         meta: dict[str, dict] = {}
+        price_confidence: dict[str, ConfidenceLevel] = {}
         for code in ("CORN", "SOY"):
             crop = da.fetch_crop(conn, code)
             ledger = da.fetch_ledger(conn, crop.id, region.id, cy.id)
@@ -106,6 +120,14 @@ def write_snapshots(
             for needed in ("expected_yield", "expected_price"):
                 if needed not in assumptions:
                     raise LookupError(f"{code} ledger missing {needed!r} assumption")
+
+            smoothed = get_smoothed_price(conn, CASH_BID_SERIES[code], snapshot_date)
+            if smoothed is not None:
+                price = smoothed.value
+                price_confidence[code] = smoothed.confidence
+            else:
+                price = assumptions["expected_price"].value
+                price_confidence[code] = ConfidenceLevel.SEEDED
 
             adjustment = Decimal("0")
             if apply_event_ids:
@@ -124,7 +146,7 @@ def write_snapshots(
             econ[code] = compute_crop_economics(
                 crop_code=code,
                 expected_yield=assumptions["expected_yield"].value,
-                smoothed_price=assumptions["expected_price"].value,
+                smoothed_price=price,
                 ledger_lines=lines,
                 impact_adjustment=adjustment,
             )
@@ -140,13 +162,10 @@ def write_snapshots(
             neutral_band_buffer=buffer_band.value if buffer_band else None,
         )
 
-        # Baseline confidence: seeded assumptions until real derived metrics
-        # exist (Phase 6); applied impacts do not upgrade that label.
-        confidence = ConfidenceLevel.SEEDED
-
         snaps: dict[str, CropMarginSnapshotRead] = {}
         for code, final in (("CORN", rot.corn), ("SOY", rot.soy)):
             urgency = urgency_by_crop.get(code, UrgencyStatus.NONE)
+            confidence = price_confidence[code]
             row = conn.execute(
                 """insert into crop_margin_snapshots
                      (crop_id, region_id, crop_year_id, rotation_id, snapshot_date,

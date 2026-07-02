@@ -34,6 +34,10 @@ class Settings(BaseSettings):
     eia_api_key: Optional[str] = Field(default=None, alias="EIA_API_KEY")
     usda_nass_quickstats_api_key: Optional[str] = Field(default=None, alias="USDA_NASS_QUICKSTATS_API_KEY")
     fred_api_key: Optional[str] = Field(default=None, alias="FRED_API_KEY")
+    # SOURCE_REGISTRY.md originally listed USDA AMS Market News as auth "None"
+    # — corrected once Phase 6 made a live call: the MARS API 403s on every
+    # endpoint without a key (Basic Auth, key as username, blank password).
+    usda_ams_api_key: Optional[str] = Field(default=None, alias="USDA_AMS_API_KEY")
 
     # --- App ---
     app_env: str = Field(default="development", alias="APP_ENV")
