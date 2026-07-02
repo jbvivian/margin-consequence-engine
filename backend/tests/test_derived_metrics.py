@@ -73,6 +73,11 @@ def test_waterfall_none_before_any_history(db_conn):
 
 @pytest.mark.db
 def test_waterfall_none_for_unpopulated_series(db_conn):
-    # Corn/soy cash-bid series don't exist until usda_ams_illinois_grain.py
-    # (needs a key) has run — None here is the correct, honest v1 state.
-    assert get_smoothed_price(db_conn, "central_il_corn_cash_bid", date.today()) is None
+    # A series name that can never legitimately exist — proves the "no
+    # price_series row at all" path, independent of which real series happen
+    # to be populated at test-run time (deliberately NOT central_il_corn_cash_bid:
+    # that series is populated once usda_ams_illinois_grain.py has been run
+    # with a real key, which happens as of Phase 6 — asserting None against a
+    # real, live series name is exactly the trap that broke this test once
+    # already; see the BASELINE_DATE comment in test_snapshot_writer.py).
+    assert get_smoothed_price(db_conn, "nonexistent_test_series_xyz", date.today()) is None

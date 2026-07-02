@@ -18,7 +18,19 @@ from backend.tests.conftest import TEST_SNAPSHOT_DATES, load_fixture
 
 pytestmark = pytest.mark.db
 
-BASELINE_DATE = date(2026, 7, 1)          # the standing baseline snapshot
+
+# BASELINE_DATE deliberately uses a TEST_SNAPSHOT_DATES entry, NOT a real
+# calendar date like 2026-07-01: this test's golden numbers assume ONLY the
+# seeded ledger assumption feeds smoothed_price, with no real cash-bid data
+# to interfere. Phase 6 ingestion now writes real observations for real
+# dates — a hardcoded real date would silently start reflecting live market
+# prices instead of the fixture's golden numbers the moment ingestion ran
+# for it (this happened once, discovered when Phase 6 first ran against
+# live keys: the original 2026-07-01 date is now legitimately live data,
+# not a fixture — its numbers changed, correctly, and are not "wrong").
+# clean_processing already wipes every TEST_SNAPSHOT_DATES entry before and
+# after each test, so this date can never collide with anything real.
+BASELINE_DATE = TEST_SNAPSHOT_DATES[1]
 SHOCK_DATE = TEST_SNAPSHOT_DATES[0]
 
 GOLDEN = {
@@ -29,6 +41,20 @@ GOLDEN = {
                 total="821.00", ret="-30.60", buffer="448.40",
                 roi="-0.0990", pivot="-1.05"),
 }
+
+
+@pytest.fixture
+def seeded_price_only(monkeypatch):
+    """Force snapshot_writer's smoothing waterfall to always fall back to the
+    seeded ledger assumption, regardless of how much real market data Phase 6
+    ingestion has since written. Golden-number tests need a price source that
+    is fixed forever, not "whatever's real as of whenever this test happens
+    to run" — and no snapshot_date is safe from that on its own, since the
+    waterfall carries the last-known real price FORWARD to any later date
+    (correct behavior for the engine; a trap for a naive "pick a future test
+    date" fix, which is what broke this file the first time)."""
+    import backend.snapshot_writer as sw_module
+    monkeypatch.setattr(sw_module, "get_smoothed_price", lambda conn, name, as_of: None)
 
 
 def _process(fixture_name):
@@ -48,7 +74,7 @@ def _process(fixture_name):
     return fx, event, urgencies
 
 
-def test_baseline_matches_golden_numbers(clean_processing):
+def test_baseline_matches_golden_numbers(clean_processing, seeded_price_only):
     run = write_snapshots(BASELINE_DATE, 2026)
     for code, snap in (("CORN", run.corn_snapshot), ("SOY", run.soy_snapshot)):
         g = GOLDEN[code]
@@ -86,7 +112,7 @@ def test_upsert_one_row_per_date(clean_processing):
     assert (n_crop, n_rot) == (2, 1)
 
 
-def test_nitrogen_shock_rotation_effect_toward_soy(clean_processing):
+def test_nitrogen_shock_rotation_effect_toward_soy(clean_processing, seeded_price_only):
     fx, event, urgencies = _process("nitrogen_shock")
     run = write_snapshots(SHOCK_DATE, 2026, apply_event_ids=[event.id], urgency_by_crop=urgencies)
     assert run.corn_snapshot.expected_return_per_acre == Decimal("-132.70")  # -110.75 - 21.95
@@ -98,7 +124,7 @@ def test_nitrogen_shock_rotation_effect_toward_soy(clean_processing):
     assert fx["expected"]["rotation_effect"] == "toward_soy"
 
 
-def test_trade_shock_rotation_effect_toward_corn(clean_processing):
+def test_trade_shock_rotation_effect_toward_corn(clean_processing, seeded_price_only):
     fx, event, urgencies = _process("soybean_trade_shock")
     run = write_snapshots(SHOCK_DATE, 2026, apply_event_ids=[event.id], urgency_by_crop=urgencies)
     assert run.soy_snapshot.expected_return_per_acre == Decimal("-76.20")    # -30.60 - 45.60
@@ -108,7 +134,7 @@ def test_trade_shock_rotation_effect_toward_corn(clean_processing):
     assert fx["expected"]["rotation_effect"] == "toward_corn"
 
 
-def test_diesel_spike_rotation_effect_neutral(clean_processing):
+def test_diesel_spike_rotation_effect_neutral(clean_processing, seeded_price_only):
     fx, event, urgencies = _process("diesel_spike")
     run = write_snapshots(SHOCK_DATE, 2026, apply_event_ids=[event.id], urgency_by_crop=urgencies)
     assert run.corn_snapshot.expected_return_per_acre == Decimal("-122.75")  # -12.00
@@ -119,7 +145,7 @@ def test_diesel_spike_rotation_effect_neutral(clean_processing):
     assert fx["expected"]["rotation_effect"] == "neutral"
 
 
-def test_directional_fixture_changes_nothing(clean_processing):
+def test_directional_fixture_changes_nothing(clean_processing, seeded_price_only):
     """Rule 4 for directional-only fixtures: no dollar figures exist, so the
     margin map must not move at all (Guardrail 2.6 — a signal is not
     automatically a change in the margin map)."""
