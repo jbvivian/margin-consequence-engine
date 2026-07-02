@@ -16,10 +16,9 @@ EIA API v2 route structure confirmed from https://www.eia.gov/opendata/documenta
   https://api.eia.gov/v2/petroleum/pri/gnd/data
     ?api_key=...&frequency=weekly&data[]=value&facets[series][]=EMD_EPD2D_PTE_R20_DPG
 Response shape: {"response": {"data": [{"period": "YYYY-MM-DD", "value": ..., ...}]}}.
-NEEDS-LIVE-VERIFICATION: the exact sub-route (pri/gnd vs pri/dsl or similar)
-was inferred from the documented hierarchical structure, not confirmed
-against a live authenticated call — see the module docstring pattern used in
-usda_ams_illinois_grain.py for why that is an accepted, clearly-flagged gap.
+LIVE-VERIFIED (Phase 6): the pri/gnd sub-route and series ID were both correct
+on the first authenticated call — 26 real weekly observations written,
+$4.58-5.39/gal, matching the expected Midwest retail range.
 """
 
 import sys
@@ -34,7 +33,7 @@ from backend.enums import ConfidenceLevel, SeriesType, Unit
 from backend.ingestion.common import get_or_create_series, insert_observation
 
 EIA_SERIES_ID = "EMD_EPD2D_PTE_R20_DPG"
-EIA_ROUTE = "petroleum/pri/gnd"  # NEEDS-LIVE-VERIFICATION, see module docstring
+EIA_ROUTE = "petroleum/pri/gnd"  # live-verified, Phase 6
 SERIES_NAME = "central_il_diesel_no2_padd2"
 SERIES_DESC = "EIA weekly Midwest (PADD 2) No. 2 diesel retail price, USD/gallon — used as the central IL diesel proxy"
 

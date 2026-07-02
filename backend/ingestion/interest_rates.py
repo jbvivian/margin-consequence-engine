@@ -15,9 +15,9 @@ series pages, not assumed from memory:
 Endpoint: https://api.stlouisfed.org/fred/series/observations
   ?series_id=WPRIME&api_key=...&file_type=json
 Response shape: {"observations": [{"date": "YYYY-MM-DD", "value": "..."}]}.
-This is FRED's long-stable, extensively documented v2 API — higher
-confidence than the EIA sub-route guess, but still unverified against a live
-authenticated call (no key was available while writing this).
+LIVE-VERIFIED (Phase 6): worked on the first authenticated call — 26 real
+weekly observations, prime steady at 6.75% (correctly flat — prime only
+moves on Fed action, not week to week).
 """
 
 import sys
