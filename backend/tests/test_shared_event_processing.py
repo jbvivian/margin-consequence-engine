@@ -163,3 +163,86 @@ def test_zero_exposure_neutral_names_the_ledger_line(clean_processing):
     assert soy.vector.direction is Direction.NEUTRAL
     assert "nitrogen" in soy.normalization.reason
     assert "zero structural exposure" in soy.normalization.reason
+
+
+# --- P7-07: consequence maps -------------------------------------------------
+
+
+def test_processing_produces_three_consequence_maps(clean_processing):
+    """2 per-crop + 1 rotation-level rollup (crop_id NULL), every time."""
+    fx = load_fixture("nitrogen_shock")
+    _, result = _run(fx)
+    assert len(result.consequence_maps) == 3
+    crop_ids = [cm.crop_id for cm in result.consequence_maps]
+    assert crop_ids.count(None) == 1          # exactly one rollup
+    assert len([c for c in crop_ids if c is not None]) == 2  # exactly two per-crop
+    assert len(set(c for c in crop_ids if c is not None)) == 2  # distinct crops
+
+
+def test_nitrogen_shock_consequence_maps_match_test_scenarios(clean_processing):
+    fx = load_fixture("nitrogen_shock")
+    _, result = _run(fx)
+    with da.get_conn() as conn:
+        corn_id = da.fetch_crop(conn, "CORN").id
+        soy_id = da.fetch_crop(conn, "SOY").id
+
+    corn_cm = next(cm for cm in result.consequence_maps if cm.crop_id == corn_id)
+    soy_cm = next(cm for cm in result.consequence_maps if cm.crop_id == soy_id)
+    rollup_cm = next(cm for cm in result.consequence_maps if cm.crop_id is None)
+
+    assert corn_cm.consequence_type.value == "input_cost_pressure"
+    assert corn_cm.direction == "down"
+    assert corn_cm.severity == "High"
+    assert "immediately" in corn_cm.recommended_action.lower()
+
+    assert soy_cm.direction == "neutral"
+    assert soy_cm.severity == "Low"
+    assert "not exposed" in soy_cm.recommended_action.lower()
+
+    assert rollup_cm.consequence_type.value == "rotation_acreage_incentive"
+    assert rollup_cm.direction == "toward_soy"  # TEST_SCENARIOS: "Soy favored"
+
+
+def test_soybean_trade_shock_rollup_is_toward_corn(clean_processing):
+    fx = load_fixture("soybean_trade_shock")
+    _, result = _run(fx)
+    rollup = next(cm for cm in result.consequence_maps if cm.crop_id is None)
+    assert rollup.direction == "toward_corn"  # TEST_SCENARIOS: "Corn favored"
+
+
+def test_july_drought_risk_rollup_is_toward_soy(clean_processing):
+    # Corn hits its critical stage (pollination, July) and soy doesn't
+    # (pod fill, August) — the timing gate should tilt the rollup toward soy.
+    fx = load_fixture("july_drought_risk")
+    _, result = _run(fx)
+    with da.get_conn() as conn:
+        corn_id = da.fetch_crop(conn, "CORN").id
+        soy_id = da.fetch_crop(conn, "SOY").id
+    corn_cm = next(cm for cm in result.consequence_maps if cm.crop_id == corn_id)
+    soy_cm = next(cm for cm in result.consequence_maps if cm.crop_id == soy_id)
+    rollup = next(cm for cm in result.consequence_maps if cm.crop_id is None)
+    assert corn_cm.severity == "High"
+    assert soy_cm.severity == "Low"
+    assert rollup.direction == "toward_soy"
+
+
+def test_reprocessing_replaces_consequence_maps_not_duplicates(clean_processing):
+    """Regression test for a real bug found while building this: consequence_maps
+    has no FK cascade from event_driver_impacts (only from source_events — the
+    rollup row has no single event_driver_impact to hang off), so the
+    reprocess-seed cleanup path must delete old consequence_maps explicitly.
+    Before the fix, three reprocesses of the same event left 9 rows instead
+    of 3."""
+    fx = load_fixture("nitrogen_shock")
+    _, result1 = _run(fx)
+    assert len(result1.consequence_maps) == 3
+
+    _, result2 = _run(fx)  # reprocess_seed=True inside _run
+    assert len(result2.consequence_maps) == 3
+
+    with da.get_conn() as conn:
+        event = da.fetch_event_by_headline(conn, fx["seeded_event_headline_prefix"])
+        n = conn.execute(
+            "select count(*) from consequence_maps where event_id=%s", (event.id,)
+        ).fetchone()["count"]
+    assert n == 3, f"expected 3 consequence_maps after reprocessing, found {n} (orphan bug)"

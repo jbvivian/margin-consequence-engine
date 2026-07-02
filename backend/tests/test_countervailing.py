@@ -1,11 +1,23 @@
-"""P4-13: countervailing checks (no DB).
+"""P4-13 + P7-06: countervailing checks.
 
 Guardrail §7: every negative pressure signal ships with its offsetting
 checks. v1 attaches them as explicit 'unevaluated' records — honesty about
 what has not been checked, never silent omission and never a guess.
+
+P7-06 (db-marked below): exactly 3 of the 14 seeded drivers' checks turned
+out to be genuinely, deterministically evaluable against real Phase 6 data
+(2 structural — pure ledger comparisons, always evaluable — and 1
+data-dependent on real ingested price history). Everything else stays
+unevaluated by design, not by gap.
 """
 
-from backend.countervailing import CheckState, checks_for_driver
+from datetime import date
+
+import pytest
+
+from backend import data_access as da
+from backend.countervailing import CheckState, checks_for_driver, evaluate_checks_for_driver
+from backend.enums import Direction
 from backend.tests.conftest import make_driver_metadata
 
 
@@ -40,3 +52,70 @@ def test_checks_are_frozen():
         assert False, "CountervailingCheck must be immutable"
     except Exception:
         pass
+
+
+# --- P7-06: the 3 genuinely-evaluable checks (db) ---------------------------
+
+
+@pytest.mark.db
+def test_working_capital_check_is_structural_and_always_supports(db_conn):
+    # No ingestion dependency — pure ledger comparison, evaluable every time.
+    region = da.fetch_region(db_conn, "Central Illinois", "high")
+    cy = da.fetch_crop_year(db_conn, 2026)
+    driver = da.fetch_driver(db_conn, "interest_working_capital")
+    meta = da.fetch_driver_metadata(db_conn, driver.id)
+
+    checks = evaluate_checks_for_driver(db_conn, driver, meta, region.id, cy.id)
+    target = next(c for c in checks if c.description == "corn vs soy working-capital intensity difference")
+    assert target.state is CheckState.SUPPORTS
+    assert "615" in target.evidence and "309" in target.evidence  # the actual seeded figures
+    # the other two seeded checks for this driver have no evaluator — stay honest
+    others = [c for c in checks if c.description != target.description]
+    assert all(c.state is CheckState.UNEVALUATED for c in others)
+
+
+@pytest.mark.db
+def test_fertilizer_check_is_structural_and_always_supports(db_conn):
+    # Soy's nitrogen ledger line is $0 (legume) — structural, always evaluable.
+    region = da.fetch_region(db_conn, "Central Illinois", "high")
+    cy = da.fetch_crop_year(db_conn, 2026)
+    driver = da.fetch_driver(db_conn, "fertilizer")
+    meta = da.fetch_driver_metadata(db_conn, driver.id)
+
+    checks = evaluate_checks_for_driver(db_conn, driver, meta, region.id, cy.id)
+    target = next(c for c in checks if c.description == "soybean relative margin resilience")
+    assert target.state is CheckState.SUPPORTS
+    assert "$0" in target.evidence
+    others = [c for c in checks if c.description != target.description]
+    assert others and all(c.state is CheckState.UNEVALUATED for c in others)
+
+
+@pytest.mark.db
+def test_output_price_countermove_needs_moved_crop_context(db_conn):
+    # Without moved_crop_code/moved_direction/as_of, the check has nothing to
+    # compare against and stays unevaluated — never guesses.
+    region = da.fetch_region(db_conn, "Central Illinois", "high")
+    cy = da.fetch_crop_year(db_conn, 2026)
+    driver = da.fetch_driver(db_conn, "output_price")
+    meta = da.fetch_driver_metadata(db_conn, driver.id)
+
+    checks = evaluate_checks_for_driver(db_conn, driver, meta, region.id, cy.id)
+    assert all(c.state is CheckState.UNEVALUATED for c in checks)
+
+
+@pytest.mark.db
+def test_output_price_countermove_evaluates_against_real_price_history(db_conn):
+    # Real corn/soy cash-bid history exists as of Phase 6 — the check should
+    # resolve to a real verdict, not stay unevaluated, given full context.
+    region = da.fetch_region(db_conn, "Central Illinois", "high")
+    cy = da.fetch_crop_year(db_conn, 2026)
+    driver = da.fetch_driver(db_conn, "output_price")
+    meta = da.fetch_driver_metadata(db_conn, driver.id)
+
+    checks = evaluate_checks_for_driver(
+        db_conn, driver, meta, region.id, cy.id,
+        moved_crop_code="CORN", moved_direction=Direction.DOWN, as_of=date(2026, 7, 1),
+    )
+    target = next(c for c in checks if c.description == "counter-move in the other crop")
+    assert target.state in (CheckState.SUPPORTS, CheckState.REFUTES)  # a real verdict, not a shrug
+    assert target.evidence is not None

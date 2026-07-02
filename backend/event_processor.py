@@ -28,6 +28,7 @@ numbers from the caller (v1: manual entry per SOURCE_REGISTRY.md), never
 parsed out of headline text.
 """
 
+import json
 from decimal import Decimal
 from typing import Optional, Sequence
 from uuid import UUID
@@ -36,7 +37,8 @@ import psycopg
 from pydantic import BaseModel, ConfigDict
 
 from backend import data_access as da
-from backend.countervailing import CountervailingCheck, checks_for_driver
+from backend.consequence_map import build_crop_consequence_map, build_rotation_consequence_map
+from backend.countervailing import CountervailingCheck, evaluate_checks_for_driver
 from backend.enums import ConfidenceLevel, Direction, DriverCategory, Unit, UrgencyStatus
 from backend.materiality import UrgencyAssessment, assess_urgency
 from backend.normalization import (
@@ -45,6 +47,7 @@ from backend.normalization import (
     normalize_impact,
 )
 from backend.schemas import (
+    ConsequenceMapRead,
     CropDriverImpactVectorRead,
     EventDriverImpactRead,
     SourceEventRead,
@@ -71,6 +74,7 @@ class ProcessedEvent(BaseModel):
     impact: EventDriverImpactRead
     crop_summaries: list[CropVectorSummary]
     countervailing_checks: list[CountervailingCheck]
+    consequence_maps: list[ConsequenceMapRead]  # P7-07: 2 per-crop + 1 rotation-level rollup
 
 
 def _margin_direction(signal: Direction, category: DriverCategory) -> Direction:
@@ -141,7 +145,14 @@ def process_event(
                 conn.execute(
                     "delete from event_driver_impacts where event_id=%s and driver_id=%s",
                     (event.id, driver.id),
-                )  # crop vectors cascade
+                )  # crop vectors cascade (FK to event_driver_impacts)
+                # consequence_maps does NOT cascade from event_driver_impacts —
+                # its only FK is to source_events (crop_id=NULL rollup rows
+                # have no single event_driver_impact to hang off). Delete
+                # explicitly or a reprocess run orphans the prior run's maps
+                # instead of replacing them (found by testing this reprocess
+                # path for real: count went 3 -> 6 on a single re-run).
+                conn.execute("delete from consequence_maps where event_id=%s", (event.id,))
             else:
                 raise AlreadyProcessedError(
                     f"event {event.id} already processed for driver {driver.name!r} "
@@ -276,13 +287,66 @@ def process_event(
                 )
             )
 
+        # --- countervailing checks (P7-06 upgrade): evaluate the narrow,
+        # genuinely-checkable subset against real data; everything else stays
+        # honestly unevaluated ---------------------------------------------
+        moved_crop_code = crop_scope[0] if crop_scope and len(crop_scope) == 1 else None
+        countervailing_checks = evaluate_checks_for_driver(
+            conn, driver, metadata, region.id, crop_year.id,
+            moved_crop_code=moved_crop_code,
+            moved_direction=signal_direction if moved_crop_code else None,
+            as_of=event.event_date,
+        )
+
+        # --- consequence maps (P7-07): one per crop + one rotation-level
+        # rollup, all deterministic — no LLM anywhere (Guardrail 2.10) ------
+        consequence_maps: list[ConsequenceMapRead] = []
+        for s in summaries:
+            create = build_crop_consequence_map(
+                event, impact, driver, metadata, s.vector.crop_id, s.crop_code, s.vector,
+                s.normalization, s.urgency, countervailing_checks,
+            )
+            consequence_maps.append(_insert_consequence_map(conn, create))
+
+        corn_summary = next(s for s in summaries if s.crop_code == "CORN")
+        soy_summary = next(s for s in summaries if s.crop_code == "SOY")
+        rollup_create = build_rotation_consequence_map(
+            event, driver, corn_summary.vector, soy_summary.vector,
+            corn_summary.urgency, soy_summary.urgency,
+        )
+        consequence_maps.append(_insert_consequence_map(conn, rollup_create))
+
         conn.commit()
         return ProcessedEvent(
             event=event,
             impact=impact,
             crop_summaries=summaries,
-            countervailing_checks=checks_for_driver(metadata),
+            countervailing_checks=countervailing_checks,
+            consequence_maps=consequence_maps,
         )
+
+
+def _insert_consequence_map(conn: psycopg.Connection, create) -> ConsequenceMapRead:
+    """create: ConsequenceMapCreate — typed loosely to avoid a circular
+    import (consequence_map.py doesn't import from event_processor.py)."""
+    row = conn.execute(
+        """insert into consequence_maps
+             (event_id, crop_id, consequence_type, direction, severity, time_horizon,
+              confidence, structured_output, evidence, assumptions,
+              alternative_explanations, recommended_action)
+           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning *""",
+        (
+            create.event_id, create.crop_id, create.consequence_type.value,
+            create.direction, create.severity, create.time_horizon,
+            create.confidence.value,
+            json.dumps(create.structured_output),
+            json.dumps(create.evidence) if create.evidence is not None else None,
+            json.dumps(create.assumptions) if create.assumptions is not None else None,
+            json.dumps(create.alternative_explanations) if create.alternative_explanations is not None else None,
+            create.recommended_action,
+        ),
+    ).fetchone()
+    return ConsequenceMapRead.model_validate(row)
 
 
 def _persist_vector(

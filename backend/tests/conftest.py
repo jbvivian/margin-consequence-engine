@@ -68,6 +68,17 @@ def clean_processing(db_available):
 
     def _purge():
         with da.get_conn() as conn:
+            # consequence_maps does NOT cascade from event_driver_impacts (its
+            # only FK is to source_events — the crop_id=NULL rotation rollup
+            # has no single event_driver_impact to hang off) — must be purged
+            # explicitly or it silently accumulates 3 orphaned rows per test
+            # run, forever, across every future test suite run (found by
+            # running process_event's reprocess path twice and watching the
+            # count double instead of staying put).
+            conn.execute(
+                "delete from consequence_maps where event_id in "
+                "(select id from source_events where is_seed)"
+            )
             conn.execute(
                 "delete from event_driver_impacts where event_id in "
                 "(select id from source_events where is_seed)"
