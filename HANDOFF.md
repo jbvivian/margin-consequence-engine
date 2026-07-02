@@ -27,13 +27,13 @@ materiality, urgency, or posture, all of which are already decided by code.
 | 5 | Minimal UI | ✅ Complete |
 | 6 | First Ingestion Workers | ✅ Complete |
 | 7 | Shared Event Processing | ✅ Complete |
-| 8 | Narrative & RAG Layer | ⬜ Not started — **next** |
-| 9 | Weekly Brief | ⬜ Not started |
+| 8 | Narrative & RAG Layer | ✅ Complete |
+| 9 | Weekly Brief | ⬜ Not started — **next** |
 | 10 | Demo Hardening | ⬜ Not started |
 
 - **Repo:** [github.com/jbvivian/margin-consequence-engine](https://github.com/jbvivian/margin-consequence-engine) (private), all work merged to `main`. Each phase was built on its own branch (`phase-N-*`) and merged after review — those branches still exist on the remote if you need history, but `main` is current.
 - **Tracker:** `~/Documents/Ag Signals/Master_devp_book_3.xlsx` (external to the repo — 6 sheets: Dashboard, Master Asset List, Build Phases, Claude Code Packages, Test Scenarios, Database Tables). **Close it in Excel before any script tries to write to it** — openpyxl can't write to a locked file, and there's no clean error, just a failure. 90/120 assets marked Done as of this handoff.
-- **Tests:** 96/96 passing. `python3 -m pytest backend/tests -q` from repo root (~95s; hits the live hosted DB). `python3 -m pytest backend/tests -m "not db" -q` runs the 44 pure ones with no DB in under a second.
+- **Tests:** 114/114 passing. `python3 -m pytest backend/tests -q` from repo root (~2.5min; hits the live hosted DB). `python3 -m pytest backend/tests -m "not db" -q` runs the 64 pure ones with no DB in under a second. **`python3` gotcha, concretely:** the interpreter with the project deps is `/opt/anaconda3/bin/python3` — a shell whose PATH wasn't initialized by `.zshrc`'s conda hook resolves `python3` to the system one, which has nothing installed.
 - **Database:** hosted Supabase, project `margin-consequence-engine`, ref `vtgshxtmwfyymammaigh`, region us-east-2, Postgres 17.6. Linked (`supabase link` already run in this repo).
 
 ## Architecture at a glance
@@ -162,19 +162,22 @@ vectors → consequence map → snapshot → (Phase 8+) narrative.
 - **P7** — `backend/consequence_map.py`: structured, deterministic
   consequence maps; `countervailing.py` upgraded with real (narrow, honest)
   evaluation.
+- **P8** — `backend/rag/`: the first (and only) LLM involvement.
+  `contract.py` (NarrativeInput frozen / NarrativeOutput five prose fields
+  with `extra="forbid"` — Guardrail 2.11 as types, plus `input_hash()` for
+  staleness), `prompt_template.py` (versioned, stored per narrative),
+  `signal_processor.py` (assemble → one `messages.parse()` call on
+  `claude-opus-4-8` → store ONLY into `narrative_explanations`, migration
+  14: FK cascade from consequence_maps, no columns for deterministic
+  values, anon SELECT-only). Verified live end-to-end on `nitrogen_shock`:
+  every figure in the generated prose traced back verbatim to the
+  structured input (the conversion detail lives in `normalization_reason`).
+  Note: migration history needed `supabase migration repair --status
+  applied 11 12 13` first — those were applied out-of-band earlier and the
+  history table didn't know.
 
 ## What remains
 
-- **Phase 8 — Narrative & RAG Layer** (`docs/BUILD_SEQUENCE.md` Phase 8;
-  Package 8 in the tracker, target path `/backend/rag/`). The first LLM
-  involvement anywhere in this system. Per the tracker's original asset
-  breakdown: a consequence-map input schema for the LLM, a prompt template,
-  `signal_processor.py` to generate the actual explanation, explicit
-  handling of caveats/countervailing checks, and — critically — a mechanism
-  that makes it structurally impossible for the LLM to overwrite the
-  deterministic urgency/materiality/posture fields it's explaining. Verify
-  the exact current asset list in the tracker before starting; don't rebuild
-  from memory of an earlier session's read of it.
 - **Phase 9 — Weekly Brief** (`/backend/rag/brief_generator.py`,
   `weekly_briefs` + `source_audit_trail` tables — both still at 0 rows).
   Built from structured data, not raw articles; the frontend already has
@@ -209,13 +212,9 @@ vectors → consequence map → snapshot → (Phase 8+) narrative.
 
 `.env` (repo root, gitignored) currently has: `DATABASE_URL`,
 `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
-`EIA_API_KEY`, `FRED_API_KEY`, `USDA_AMS_API_KEY` — all set and working.
-**`ANTHROPIC_API_KEY` is empty** — needed before Phase 8 can do anything;
-walk the user through getting one from
-[console.anthropic.com](https://console.anthropic.com) the same slow,
-one-step-at-a-time way the other keys were obtained (see "Gotchas" below —
-don't skip straight to assuming a key works). `USDA_NASS_QUICKSTATS_API_KEY`
-is also empty but nothing built so far needs it.
+`EIA_API_KEY`, `FRED_API_KEY`, `USDA_AMS_API_KEY`, `ANTHROPIC_API_KEY` —
+all set and verified against live calls. `USDA_NASS_QUICKSTATS_API_KEY`
+is empty but nothing built so far needs it.
 
 `frontend/.env.local` (gitignored) has the two `NEXT_PUBLIC_` values mirrored
 from the anon key — regenerate from `.env` if it's ever missing, never
@@ -300,20 +299,17 @@ has been: verify against real behavior, then restore the DB to its honest
 ## Immediate next steps
 
 1. Open the tracker (`~/Documents/Ag Signals/Master_devp_book_3.xlsx`) and
-   read Phase 8's actual current asset list on the **Master Asset List**
+   read Phase 9's actual current asset list on the **Master Asset List**
    sheet — don't rebuild it from memory of an earlier session.
-2. Get `ANTHROPIC_API_KEY` into `.env` (walk the user through it slowly, one
-   step at a time — that pattern has worked well throughout this project;
-   don't rush credential setup).
-3. Design the consequence-map → LLM input contract first, in light of
-   Guardrail 2.11 specifically: the LLM receives structured inputs (source
-   event, driver classification, crop-specific impact vectors, normalized
-   impacts, deterministic gates, countervailing checks, evidence, caveats)
-   and outputs plain-English explanation only. Build the mechanism that
-   makes it structurally impossible for generated text to be mistaken for —
-   or fed back into — a deterministic field, before writing the prompt
-   itself.
-4. Test against a real fixture end-to-end (e.g. run `nitrogen_shock` through
-   the full pipeline including the new narrative step) before considering
-   any piece "done," the same way every prior phase was verified against
-   real processed output, not just unit-level correctness.
+2. Phase 9 builds `/backend/rag/brief_generator.py` writing to
+   `weekly_briefs` + `source_audit_trail` (both still 0 rows). The brief is
+   generated from structured data — snapshots, consequence maps, and the
+   Phase 8 narratives — never raw articles. Reuse Phase 8's pattern: a
+   frozen input contract + `extra="forbid"` output + provenance columns;
+   don't invent a second, looser LLM boundary.
+3. The frontend's `WeeklyBrief.tsx` and `/briefs/[id]` are already wired and
+   tested against the empty state — verify in-browser once real briefs
+   exist (that's how Phase 5 caught a real sign-display bug).
+4. Verify end-to-end against real processed data before marking anything
+   Done, and clean up seed-event rows afterwards (the discipline that held
+   for every prior phase).
