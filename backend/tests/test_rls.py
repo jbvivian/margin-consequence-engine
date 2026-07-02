@@ -55,6 +55,23 @@ def test_anon_cannot_insert_observation(anon):
         ).execute()
 
 
+def test_anon_can_read_but_not_write_narratives(anon):
+    # Phase 8 (migration 14): the UI shows narratives on the Signal Card, so
+    # anon SELECT must work — but generated prose is written only by the
+    # backend narrative layer; the browser credential must never be able to
+    # put words in the audit trail's mouth.
+    anon.table("narrative_explanations").select("*").limit(1).execute()
+    with pytest.raises(Exception):
+        anon.table("narrative_explanations").insert(
+            {
+                "consequence_map_id": "00000000-0000-0000-0000-000000000000",
+                "explanation": "x", "why_it_matters": "x", "what_could_offset_it": "x",
+                "what_to_watch_next": "x", "confidence_caveats": "x",
+                "model_id": "x", "prompt_version": "x", "input_hash": "x",
+            }
+        ).execute()
+
+
 def test_anon_update_changes_nothing(anon):
     # UPDATE under RLS with no policy is a silent no-op (USING filters to zero
     # rows), never a mutation. Confirm the value is untouched via a privileged read.
