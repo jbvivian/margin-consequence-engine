@@ -300,7 +300,7 @@ join (values
    '["confirmed tariff/policy text","export sales cancellations (USDA FAS)","futures reaction"]',
    '["substitute demand (crush, other buyers)","currency moves","corn relative insulation"]',
    'Directional until confirmed price impact; then smoothed price delta x yield',
-   null, null, 'High on confirmed immediate price impact (TEST_SCENARIOS soybean_trade_shock); else directional', 'Directional only acceptable at entry'),
+   0.10, 'USD_PER_BUSHEL', 'High on confirmed immediate price impact >= $0.10/bu (TEST_SCENARIOS soybean_trade_shock, gate aligned with ethanol scale); else directional', 'Directional only acceptable at entry'),
   ('ethanol_biofuels', array['corn_revenue'], 'weekly', 30,
    'Continuous demand-side factor', 'Medium', 'Low', 'Low',
    '["weekly ethanol grind (EIA)","implied corn price impact >= $0.10/bu","RIN prices"]',
@@ -364,5 +364,31 @@ from drivers d, regions r, crop_years cy,
 join crops c on c.code = v.code
 where d.name = 'fuel_diesel'
   and r.name = 'Central Illinois' and r.productivity_tier = 'high' and cy.year = 2026;
+
+-- Output-price shocks: confirmed delta_usd_per_bushel -> USD/acre via expected
+-- yield. This IS the revenue ledger math (Expected Revenue = yield x price),
+-- but Guardrail 2.8 requires even that multiplication to pass through an
+-- explicit conversion record — no unit math in Python. One record per
+-- (price-shaped driver, crop): output_price and trade_exports for both crops,
+-- ethanol_biofuels corn-only (drivers.affects_soy = false).
+insert into conversion_multipliers
+  (driver_id, crop_id, region_id, ledger_line_category, unit_from, unit_to,
+   multiplier, method, formula, application_rate, application_rate_unit,
+   source, crop_year_id, confidence)
+select d.id, c.id, r.id, v.line_cat, 'USD_PER_BUSHEL', 'USD_PER_ACRE',
+       v.yield, 'linear',
+       'delta_usd_per_acre = delta_usd_per_bushel * expected_yield (' || v.yield || ' bu/acre)',
+       v.yield, 'BUSHELS_PER_ACRE',
+       'SEED: Revenue ledger math, delta price x farmdoc 2026 expected yield (' || v.code || ' ' || v.yield || ' bu/acre)',
+       cy.id, 'High confidence'
+from regions r, crop_years cy,
+     (values ('output_price',    'CORN', 241.0, 'corn_revenue'),
+             ('output_price',    'SOY',   76.0, 'soybean_revenue'),
+             ('trade_exports',   'CORN', 241.0, 'corn_revenue'),
+             ('trade_exports',   'SOY',   76.0, 'soybean_revenue'),
+             ('ethanol_biofuels','CORN', 241.0, 'corn_revenue')) as v(dname, code, yield, line_cat)
+join drivers d on d.name = v.dname
+join crops c on c.code = v.code
+where r.name = 'Central Illinois' and r.productivity_tier = 'high' and cy.year = 2026;
 
 commit;

@@ -1,0 +1,13 @@
+{
+  "name": "soybean_trade_shock",
+  "description": "Trade/export shock (TEST_SCENARIOS.md row 5). Soybean-specific tariff threat with a confirmed -$0.60/bu price reaction. Entry-time crop scope = SOY only: the trade driver affects both crops in general, but THIS event targets soybeans -> corn gets an explicit neutral vector (Manual input confidence). Soy normalizes via the revenue conversion (0.60 x 76 = $45.60/acre) and the confirmed move crosses the $0.10/bu trade gate -> High. Rotation effect: spread moves toward corn.",
+  "seeded_event_headline_prefix": "Major buyer announces",
+  "driver": "trade_exports",
+  "signal": { "magnitude": "0.60", "unit": "USD_PER_BUSHEL", "direction": "down" },
+  "crop_scope": ["SOY"],
+  "expected": {
+    "corn": { "margin_direction": "neutral", "normalized": false, "directional_only": false, "urgency": "Low" },
+    "soy":  { "margin_direction": "down", "normalized": true, "usd_per_acre": "45.60", "urgency": "High" },
+    "rotation_effect": "toward_corn"
+  }
+}

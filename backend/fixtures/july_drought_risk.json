@@ -1,0 +1,13 @@
+{
+  "name": "july_drought_risk",
+  "description": "Weather/yield risk (TEST_SCENARIOS.md row 7). Flash drought, event dated 2026-07-08. No magnitude is defensible at entry (no per-event yield conversion exists in v1) -> directional-only for both crops, zero dollar figures. Timing gate: July IS corn's critical stage (pollination) -> corn High; soy's critical stage is August (pod fill), not yet reached -> soy Low. Rotation effect 'depends on timing and severity' resolves deterministically to: no dollar adjustment, posture unchanged.",
+  "seeded_event_headline_prefix": "Flash drought develops",
+  "driver": "weather_yield",
+  "signal": { "magnitude": null, "unit": null, "direction": "up" },
+  "crop_scope": null,
+  "expected": {
+    "corn": { "margin_direction": "down", "normalized": false, "directional_only": true, "urgency": "High" },
+    "soy":  { "margin_direction": "down", "normalized": false, "directional_only": true, "urgency": "Low" },
+    "rotation_effect": "no_change"
+  }
+}

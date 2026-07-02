@@ -1,0 +1,17 @@
+{
+  "name": "river_disruption",
+  "description": "Basis/logistics shock (TEST_SCENARIOS.md row 4). Basis widens $0.25/bu (signal DOWN) in the export window. No basis->USD/acre conversion exists in v1 (deliberate: basis hits only unsold bushels; claiming yield x basis without marketing-position data would be fake precision) -> directional-only vectors, but the CONFIRMED price move crosses the seeded $0.15/bu gate -> High for both crops. Baseline posture must not move (no dollar adjustment exists). The 'corn slightly favored (domestic ethanol)' nuance from the scenario table is narrative-layer context, not a v1 deterministic output.",
+  "seeded_event_headline_prefix": "Low Mississippi River",
+  "driver": "river_logistics",
+  "signal": { "magnitude": "0.25", "unit": "USD_PER_BUSHEL", "direction": "down" },
+  "crop_scope": null,
+  "expected": {
+    "corn": { "margin_direction": "down", "normalized": false, "directional_only": true, "urgency": "High" },
+    "soy":  { "margin_direction": "down", "normalized": false, "directional_only": true, "urgency": "High" },
+    "rotation_effect": "no_change"
+  },
+  "below_gate": {
+    "magnitude": "0.10",
+    "expected": { "corn": { "urgency": "Low" } }
+  }
+}

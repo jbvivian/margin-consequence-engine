@@ -1,0 +1,17 @@
+{
+  "name": "ethanol_demand_weakness",
+  "description": "Corn demand shock (TEST_SCENARIOS.md row 6). Ethanol grind weakness with a confirmed -$0.15/bu implied corn price impact (> $0.10/bu seeded gate -> High). Corn normalizes via the revenue conversion (0.15 x 241 = $36.15/acre). Soy is structurally unaffected (drivers.affects_soy = false) -> explicit neutral, High confidence. Rotation effect: spread moves toward soy.",
+  "seeded_event_headline_prefix": "Weekly ethanol grind falls",
+  "driver": "ethanol_biofuels",
+  "signal": { "magnitude": "0.15", "unit": "USD_PER_BUSHEL", "direction": "down" },
+  "crop_scope": null,
+  "expected": {
+    "corn": { "margin_direction": "down", "normalized": true, "usd_per_acre": "36.15", "urgency": "High" },
+    "soy":  { "margin_direction": "neutral", "normalized": false, "directional_only": false, "urgency": "Low" },
+    "rotation_effect": "toward_soy"
+  },
+  "below_gate": {
+    "magnitude": "0.08",
+    "expected": { "corn": { "usd_per_acre": "19.28", "urgency": "Medium" } }
+  }
+}

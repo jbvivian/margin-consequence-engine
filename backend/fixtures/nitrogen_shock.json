@@ -1,0 +1,17 @@
+{
+  "name": "nitrogen_shock",
+  "description": "Fertilizer shock (TEST_SCENARIOS.md row 1). Anhydrous +$200/ton: corn bears nearly all N cost (>$20/acre gate -> High); soy is a legume with a $0 nitrogen ledger line -> explicitly neutral, never directional-down (see 'Why nitrogen_shock is corrected').",
+  "seeded_event_headline_prefix": "Anhydrous ammonia jumps",
+  "driver": "fertilizer",
+  "signal": { "magnitude": "200", "unit": "USD_PER_TON", "direction": "up" },
+  "crop_scope": null,
+  "expected": {
+    "corn": { "margin_direction": "down", "normalized": true, "usd_per_acre": "21.95", "urgency": "High" },
+    "soy":  { "margin_direction": "neutral", "normalized": false, "directional_only": false, "urgency": "Low" },
+    "rotation_effect": "toward_soy"
+  },
+  "below_gate": {
+    "magnitude": "150",
+    "expected": { "corn": { "usd_per_acre": "16.46", "urgency": "Medium" } }
+  }
+}

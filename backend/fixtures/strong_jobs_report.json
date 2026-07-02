@@ -1,0 +1,13 @@
+{
+  "name": "strong_jobs_report",
+  "description": "Interest-rate pressure (TEST_SCENARIOS.md row 3). +50bp in operating-loan proxies. No conversion record exists for PERCENT signals (deliberate: rate-delta x capital-base needs loan structure data we don't have in v1) -> Directional Pressure Only for both crops, Medium urgency (seeded 'Medium (lagged effect)' default). No dollar figure may appear anywhere.",
+  "seeded_event_headline_prefix": "Strong jobs report",
+  "driver": "interest_working_capital",
+  "signal": { "magnitude": "0.50", "unit": "PERCENT", "direction": "up" },
+  "crop_scope": null,
+  "expected": {
+    "corn": { "margin_direction": "down", "normalized": false, "directional_only": true, "urgency": "Medium" },
+    "soy":  { "margin_direction": "down", "normalized": false, "directional_only": true, "urgency": "Medium" },
+    "rotation_effect": "no_change"
+  }
+}

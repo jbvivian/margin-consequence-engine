@@ -29,7 +29,7 @@ parsed out of headline text.
 """
 
 from decimal import Decimal
-from typing import Optional
+from typing import Optional, Sequence
 from uuid import UUID
 
 import psycopg
@@ -92,12 +92,20 @@ def process_event(
     magnitude_unit: Optional[Unit],
     signal_direction: Direction,
     reprocess_seed: bool = False,
+    crop_scope: Optional[Sequence[str]] = None,
 ) -> ProcessedEvent:
     """Process one source event exactly once.
 
     magnitude/magnitude_unit are the measured size of the signal in the
     driver's native unit (e.g. +150 USD_PER_TON), or None when only the
     direction is known (pure directional pressure at entry).
+
+    crop_scope: entry-time crop mapping (part of the manual event entry per
+    SOURCE_REGISTRY.md). A driver may affect both crops in general while a
+    specific event targets one — e.g. a soybean-specific tariff. Crops outside
+    the scope get an explicit NEUTRAL vector ('Manual input' confidence: it
+    records the analyst's entry-time mapping, not a structural fact). None
+    means the driver's own affects_corn/affects_soy flags govern.
 
     reprocess_seed=True deletes any prior processing FOR SEED EVENTS ONLY —
     a test convenience so fixtures can rerun; real events can never be
@@ -153,16 +161,29 @@ def process_event(
         crop_year = da.fetch_crop_year(conn, event.event_date.year)
         margin_dir = _margin_direction(signal_direction, driver.category)
 
+        # A measured move in the driver's own price unit doubles as the
+        # "confirmed price move" for the deterministic price gate (basis,
+        # trade, ethanol gates are USD_PER_BUSHEL — TEST_SCENARIOS).
+        confirmed_move = magnitude if magnitude_unit is Unit.USD_PER_BUSHEL else None
+        confirmed_move_unit = magnitude_unit if confirmed_move is not None else None
+
         summaries: list[CropVectorSummary] = []
         for code, affects in (("CORN", driver.affects_corn), ("SOY", driver.affects_soy)):
             crop = da.fetch_crop(conn, code)
+            in_scope = crop_scope is None or code in crop_scope
 
-            if not affects:
+            if not affects or not in_scope:
                 # Explicit neutral vector: "no impact" is a stated finding.
-                norm = directional_only(
-                    f"driver {driver.name!r} does not affect {code} — explicit neutral"
-                )
-                direction, is_dir_only, conf = Direction.NEUTRAL, False, ConfidenceLevel.HIGH
+                if not affects:
+                    reason = f"driver {driver.name!r} does not affect {code} — explicit neutral"
+                    conf = ConfidenceLevel.HIGH          # structural fact
+                else:
+                    reason = (
+                        f"event scope excludes {code} (entry-time mapping) — explicit neutral"
+                    )
+                    conf = ConfidenceLevel.MANUAL        # analyst's entry-time judgment
+                norm = directional_only(reason)
+                direction, is_dir_only = Direction.NEUTRAL, False
                 usd, conv_id = None, None
                 reason_note = norm.reason
             else:
@@ -235,6 +256,8 @@ def process_event(
                 _persist_vector(
                     conn, event, impact, crop, driver, code, direction,
                     usd, conv_id, is_dir_only, conf, norm, metadata, reason_note,
+                    confirmed_move=confirmed_move,
+                    confirmed_move_unit=confirmed_move_unit,
                 )
             )
 
@@ -262,6 +285,8 @@ def _persist_vector(
     norm: NormalizationResult,
     metadata,
     reason_note: str,
+    confirmed_move: Optional[Decimal] = None,
+    confirmed_move_unit: Optional[Unit] = None,
 ) -> CropVectorSummary:
     row = conn.execute(
         """insert into crop_driver_impact_vectors
@@ -278,7 +303,14 @@ def _persist_vector(
     urgency = (
         UrgencyAssessment(status=UrgencyStatus.LOW, reasons=(reason_note,))
         if direction is Direction.NEUTRAL
-        else assess_urgency(norm, metadata, event.event_date, crop_code)
+        else assess_urgency(
+            norm,
+            metadata,
+            event.event_date,
+            crop_code,
+            confirmed_price_move=confirmed_move,
+            confirmed_price_move_unit=confirmed_move_unit,
+        )
     )
     return CropVectorSummary(
         crop_code=crop_code, vector=vector, normalization=norm, urgency=urgency

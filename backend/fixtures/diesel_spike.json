@@ -1,0 +1,17 @@
+{
+  "name": "diesel_spike",
+  "description": "Fuel shock (TEST_SCENARIOS.md row 2). Diesel +$2.00/gal: corn 6.0 gal/acre -> $12.00 (> $10 gate, High); soy 4.5 gal/acre -> $9.00 (under gate, Medium). Near-symmetric margin pressure; rotation effect inside the neutral band.",
+  "seeded_event_headline_prefix": "Diesel up",
+  "driver": "fuel_diesel",
+  "signal": { "magnitude": "2.00", "unit": "USD_PER_GALLON", "direction": "up" },
+  "crop_scope": null,
+  "expected": {
+    "corn": { "margin_direction": "down", "normalized": true, "usd_per_acre": "12.00", "urgency": "High" },
+    "soy":  { "margin_direction": "down", "normalized": true, "usd_per_acre": "9.00", "urgency": "Medium" },
+    "rotation_effect": "neutral"
+  },
+  "below_gate": {
+    "magnitude": "0.60",
+    "expected": { "corn": { "usd_per_acre": "3.60", "urgency": "Medium" } }
+  }
+}
