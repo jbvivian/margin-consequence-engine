@@ -151,6 +151,22 @@ def fetch_driver_metadata(conn: psycopg.Connection, driver_id: UUID) -> Optional
     return DriverMetadataRead.model_validate(row) if row else None
 
 
+def fetch_crop_critical_months(
+    conn: psycopg.Connection, crop_id: UUID, region_id: UUID, crop_year_id: UUID
+) -> frozenset[int]:
+    """Months a crop is in a yield-critical growth stage (crop_critical_stages).
+
+    Empty set is a valid answer (no critical window recorded) — the timing
+    gate simply never fires, which is the correct deterministic behavior.
+    """
+    rows = conn.execute(
+        """select month from crop_critical_stages
+           where crop_id=%s and region_id=%s and crop_year_id=%s""",
+        (crop_id, region_id, crop_year_id),
+    ).fetchall()
+    return frozenset(r["month"] for r in rows)
+
+
 def fetch_conversion(
     conn: psycopg.Connection,
     driver_id: UUID,

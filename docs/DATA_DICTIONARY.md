@@ -88,7 +88,8 @@ This is the bridge between the conceptual entities above and the actual Postgres
 | `crop_years` | Core | Crop Year |
 | `rotation_systems` | Core | Rotation System |
 | `rotation_crop_members` | Core | Rotation System ↔ Crop allocation weights |
-| `rotation_thresholds` | Core | Configurable posture/pivot thresholds (e.g., `ratio_pivot_reference`), with source, crop year, confidence |
+| `rotation_thresholds` | Core | Configurable posture/pivot thresholds (`ratio_pivot_reference`, `posture_neutral_band_return_per_acre`, `posture_neutral_band_roi`, `posture_neutral_band_buffer`), with source, crop year, confidence |
+| `crop_critical_stages` | Core | Yield-critical growth-stage months per crop/region/crop year (corn pollination ~Jul, soy pod fill ~Aug); data-driven timing gate |
 | `enterprise_ledgers` | Ledger | Enterprise Ledger (header) |
 | `enterprise_ledger_lines` | Ledger | Ledger Line Item |
 | `ledger_assumptions` | Ledger | Yield/price/cost assumptions and sources |

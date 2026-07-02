@@ -8,6 +8,8 @@ from decimal import Decimal
 
 import pytest
 
+pytest.importorskip("psycopg")  # L12: keep `-m "not db"` collection working without the DB stack
+
 from backend import data_access as da
 from backend.enums import Direction, Unit, UrgencyStatus
 from backend.event_processor import process_event
@@ -66,7 +68,9 @@ def test_baseline_matches_golden_numbers(clean_processing):
     assert rot.rotation_posture.value == "soy_favored"
     assert rot.soy_corn_price_ratio == Decimal("2.447")
     assert rot.ratio_divergence_flag is True
-    assert "soy_favored (margin, capital efficiency, buffer)" == rot.risk_adjusted_rotation_posture
+    assert rot.risk_adjusted_rotation_posture == "soy_favored (3-0: soy on margin, capital efficiency, buffer)"
+    assert rot.margin_buffer_spread == Decimal("-76.15")   # M9: its own column
+    assert rot.rotation_materiality_delta is None          # M9: reserved, not the buffer spread
 
 
 def test_upsert_one_row_per_date(clean_processing):

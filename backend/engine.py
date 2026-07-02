@@ -177,12 +177,16 @@ def compute_rotation(
     ratio_pivot_reference: Decimal,
     neutral_band_return: Decimal,
     neutral_band_roi: Decimal,
+    neutral_band_buffer: Optional[Decimal] = None,
 ) -> RotationEconomics:
     """Rotation comparison + pivot finalization.
 
-    All three thresholds come from the rotation_thresholds table (fetched by
-    the caller) — never hardcoded here.
+    All thresholds come from the rotation_thresholds table (fetched by the
+    caller) — never hardcoded here. neutral_band_buffer defaults to the return
+    band if the caller doesn't supply a dedicated one.
     """
+    if neutral_band_buffer is None:
+        neutral_band_buffer = neutral_band_return
     reasons: list[str] = []
 
     # Spreads (P3-08, P3-09)
@@ -224,10 +228,13 @@ def compute_rotation(
             "(a valid, expected state per Guardrail 2.12)"
         )
 
-    # Risk-adjusted posture (P3-10): adds the margin-buffer cushion as a third
-    # deterministic signal. Majority of non-neutral signals wins; a split is
-    # reported as mixed, spelled out crop by crop.
-    buffer_signal = _signal(buffer_spread, neutral_band_return)  # $/acre band reused
+    # Risk-adjusted posture (P3-10): a true MAJORITY VOTE across three
+    # deterministic signals — margin, capital efficiency, and the margin-buffer
+    # cushion. Whichever crop wins more signals wins (2-of-3 is a win); "mixed"
+    # is reserved for a genuine tie (1-1 with one neutral). This is the
+    # corrected behavior — the prior implementation collapsed any single
+    # dissenting signal to "mixed", which is not a majority vote.
+    buffer_signal = _signal(buffer_spread, neutral_band_buffer)
     signals = {
         "margin": return_signal,
         "capital efficiency": roi_signal,
@@ -235,16 +242,20 @@ def compute_rotation(
     }
     corn_votes = [k for k, s in signals.items() if s is RotationPosture.CORN_FAVORED]
     soy_votes = [k for k, s in signals.items() if s is RotationPosture.SOY_FAVORED]
+    cn, sn = len(corn_votes), len(soy_votes)
 
-    if not corn_votes and not soy_votes:
+    if cn == 0 and sn == 0:
         risk_adjusted = "neutral (margin, capital efficiency, and buffer all inside neutral bands)"
-    elif corn_votes and not soy_votes:
-        risk_adjusted = f"corn_favored ({', '.join(corn_votes)})"
-    elif soy_votes and not corn_votes:
-        risk_adjusted = f"soy_favored ({', '.join(soy_votes)})"
+    elif cn > sn:
+        dissent = f", soy on {', '.join(soy_votes)}" if soy_votes else ""
+        risk_adjusted = f"corn_favored ({cn}-{sn}: corn on {', '.join(corn_votes)}{dissent})"
+    elif sn > cn:
+        dissent = f", corn on {', '.join(corn_votes)}" if corn_votes else ""
+        risk_adjusted = f"soy_favored ({sn}-{cn}: soy on {', '.join(soy_votes)}{dissent})"
     else:
+        # Genuine split (1-1, one signal neutral) — not out-votable.
         risk_adjusted = (
-            f"mixed (corn on {', '.join(corn_votes)}; soy on {', '.join(soy_votes)})"
+            f"mixed ({cn}-{sn}: corn on {', '.join(corn_votes)}; soy on {', '.join(soy_votes)})"
         )
     reasons.append(f"buffer spread {buffer_spread} $/acre -> {buffer_signal.value}")
     reasons.append(f"risk-adjusted: {risk_adjusted}")

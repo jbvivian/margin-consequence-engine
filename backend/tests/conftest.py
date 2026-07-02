@@ -124,15 +124,23 @@ def make_conversion(
 ):
     from backend.schemas import ConversionMultiplierRead
 
+    # driver/crop/region/ledger_line/crop_year are required (M7). Tests that
+    # care about crop-year staleness pass crop_year_id explicitly; others get a
+    # random one (the staleness check only fires when the caller supplies a
+    # crop_year_id to compare against).
     return ConversionMultiplierRead(
         id=uuid4(),
+        driver_id=uuid4(),
+        crop_id=uuid4(),
+        region_id=uuid4(),
+        ledger_line_category="nitrogen",
         unit_from=unit_from,
         unit_to=unit_to,
         multiplier=Decimal(multiplier) if multiplier is not None else None,
         method=method,
         formula=formula,
         source="test",
-        crop_year_id=crop_year_id,
+        crop_year_id=crop_year_id or uuid4(),
         confidence=confidence,
         created_at=datetime.now(),
     )
@@ -143,6 +151,8 @@ def make_driver_metadata(
     threshold_unit: str | None,
     default_materiality: str | None = None,
     countervailing: list | None = None,
+    is_production_risk: bool = False,
+    default_urgency: str | None = None,
 ):
     from backend.schemas import DriverMetadataRead
 
@@ -152,6 +162,8 @@ def make_driver_metadata(
         materiality_threshold=Decimal(threshold) if threshold else None,
         materiality_threshold_unit=threshold_unit,
         default_materiality=default_materiality,
+        is_production_risk=is_production_risk,
+        default_urgency=default_urgency,
         countervailing_checks=countervailing,
         created_at=datetime.now(),
     )

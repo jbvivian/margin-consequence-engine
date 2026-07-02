@@ -120,6 +120,23 @@ class RotationThresholdRead(ORMModel):
     created_at: datetime
 
 
+class CropCriticalStageRead(ORMModel):
+    """A crop's yield-critical growth-stage month (12_structured_driver_timing).
+    Data-driven timing for the materiality gate (replaces the former hardcoded
+    CRITICAL_STAGE_MONTHS constant).
+    """
+
+    id: UUID
+    crop_id: UUID
+    region_id: UUID
+    crop_year_id: UUID
+    stage_name: str
+    month: int = Field(ge=1, le=12)
+    source: str
+    confidence: ConfidenceLevel
+    created_at: datetime
+
+
 # =============================================================================
 # 02_ledger_schema.sql (+ 08_ledger_metric_flags.sql: include_in_metrics)
 # =============================================================================
@@ -208,16 +225,22 @@ class DriverMetadataRead(ORMModel):
     materiality_threshold: Optional[Decimal] = None
     materiality_threshold_unit: Optional[Unit] = None
     default_materiality: Optional[str] = None
+    is_production_risk: bool = False
+    default_urgency: Optional[UrgencyStatus] = None
     source_confidence_required: Optional[str] = None
     created_at: datetime
 
 
 class ConversionMultiplierRead(ORMModel):
+    # M7: the Rule of the Conversion Table requires every operational record to
+    # carry driver, crop, region, ledger line, and crop year — enforced NOT NULL
+    # at the DB (migration 13) and required here so an under-specified record
+    # can never produce a crop-specific dollar figure.
     id: UUID
-    driver_id: Optional[UUID] = None
-    crop_id: Optional[UUID] = None
-    region_id: Optional[UUID] = None
-    ledger_line_category: Optional[str] = None
+    driver_id: UUID
+    crop_id: UUID
+    region_id: UUID
+    ledger_line_category: str
     unit_from: Unit
     unit_to: Unit
     multiplier: Optional[Decimal] = None
@@ -226,7 +249,7 @@ class ConversionMultiplierRead(ORMModel):
     application_rate: Optional[Decimal] = None
     application_rate_unit: Optional[Unit] = None
     source: str
-    crop_year_id: Optional[UUID] = None
+    crop_year_id: UUID
     confidence: ConfidenceLevel
     created_at: datetime
 
@@ -357,7 +380,8 @@ class EventDriverImpactCreate(CreateModel):
     event_id: UUID
     driver_id: UUID
     direction: Direction
-    magnitude: Optional[Decimal] = None
+    # H2: magnitude is an unsigned SIZE; direction is the only sign carrier.
+    magnitude: Optional[Decimal] = Field(default=None, ge=0)
     magnitude_unit: Optional[str] = None
     is_directional_only: bool = False
     confidence: ConfidenceLevel
@@ -499,6 +523,7 @@ class RotationMarginSnapshotRead(ORMModel):
     corn_roi: Optional[Decimal] = None
     soy_roi: Optional[Decimal] = None
     roi_spread: Optional[Decimal] = None
+    margin_buffer_spread: Optional[Decimal] = None
     rotation_materiality_delta: Optional[Decimal] = None
     rotation_posture: Optional[RotationPosture] = None
     risk_adjusted_rotation_posture: Optional[str] = None
@@ -518,6 +543,7 @@ class RotationMarginSnapshotCreate(CreateModel):
     corn_roi: Optional[Decimal] = None
     soy_roi: Optional[Decimal] = None
     roi_spread: Optional[Decimal] = None
+    margin_buffer_spread: Optional[Decimal] = None
     rotation_materiality_delta: Optional[Decimal] = None
     rotation_posture: Optional[RotationPosture] = None
     risk_adjusted_rotation_posture: Optional[str] = None

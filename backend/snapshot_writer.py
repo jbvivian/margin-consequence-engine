@@ -69,6 +69,21 @@ def write_snapshots(
         rotation = da.fetch_rotation(conn, region.id)
         thresholds = da.fetch_rotation_thresholds(conn, rotation.id, cy.id)
 
+        # N2: applied events must belong to this crop year, or their vectors
+        # would silently not join and produce a baseline masquerading as a
+        # shock snapshot. Fail loudly instead.
+        if apply_event_ids:
+            wrong = conn.execute(
+                """select count(*) from source_events
+                   where id = any(%s) and extract(year from event_date)::int <> %s""",
+                (list(apply_event_ids), crop_year),
+            ).fetchone()["count"]
+            if wrong:
+                raise ValueError(
+                    f"{wrong} applied event(s) are not in crop year {crop_year} — "
+                    "snapshot crop year and event year must agree"
+                )
+
         required = (
             "ratio_pivot_reference",
             "posture_neutral_band_return_per_acre",
@@ -115,12 +130,14 @@ def write_snapshots(
             )
             meta[code] = {"crop_id": crop.id, "ledger": ledger}
 
+        buffer_band = thresholds.get("posture_neutral_band_buffer")
         rot = compute_rotation(
             corn=econ["CORN"],
             soy=econ["SOY"],
             ratio_pivot_reference=thresholds["ratio_pivot_reference"].value,
             neutral_band_return=thresholds["posture_neutral_band_return_per_acre"].value,
             neutral_band_roi=thresholds["posture_neutral_band_roi"].value,
+            neutral_band_buffer=buffer_band.value if buffer_band else None,
         )
 
         # Baseline confidence: seeded assumptions until real derived metrics
@@ -170,10 +187,11 @@ def write_snapshots(
             """insert into rotation_margin_snapshots
                  (rotation_id, crop_year_id, snapshot_date,
                   corn_return_per_acre, soy_return_per_acre, raw_return_spread,
-                  corn_roi, soy_roi, roi_spread, rotation_materiality_delta,
+                  corn_roi, soy_roi, roi_spread, margin_buffer_spread,
+                  rotation_materiality_delta,
                   rotation_posture, risk_adjusted_rotation_posture,
                   soy_corn_price_ratio, ratio_divergence_flag, summary_status)
-               values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+               values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                on conflict (rotation_id, crop_year_id, snapshot_date)
                do update set
                   corn_return_per_acre = excluded.corn_return_per_acre,
@@ -182,6 +200,7 @@ def write_snapshots(
                   corn_roi = excluded.corn_roi,
                   soy_roi = excluded.soy_roi,
                   roi_spread = excluded.roi_spread,
+                  margin_buffer_spread = excluded.margin_buffer_spread,
                   rotation_materiality_delta = excluded.rotation_materiality_delta,
                   rotation_posture = excluded.rotation_posture,
                   risk_adjusted_rotation_posture = excluded.risk_adjusted_rotation_posture,
@@ -195,7 +214,9 @@ def write_snapshots(
                 rot.corn.expected_return_per_acre, rot.soy.expected_return_per_acre,
                 rot.raw_return_spread, rot.corn.return_on_operating_capital,
                 rot.soy.return_on_operating_capital, rot.roi_spread,
-                rot.margin_buffer_spread, rot.rotation_posture.value,
+                rot.margin_buffer_spread,
+                None,  # rotation_materiality_delta: reserved for an event-driven delta (M9)
+                rot.rotation_posture.value,
                 rot.risk_adjusted_rotation_posture, rot.soy_corn_price_ratio,
                 rot.ratio_divergence_flag, "; ".join(rot.posture_reasons),
             ),

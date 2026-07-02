@@ -18,7 +18,7 @@ not inline arithmetic.
 No LLM involvement (Guardrail 2.10).
 """
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import Enum
 from typing import Optional
 from uuid import UUID
@@ -57,7 +57,8 @@ class NormalizationResult(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     status: NormalizationStatus
-    usd_per_acre: Optional[Decimal] = None
+    usd_per_acre: Optional[Decimal] = None            # rounded to cents — for storage/display
+    usd_per_acre_unrounded: Optional[Decimal] = None  # full precision — for threshold comparison
     conversion_multiplier_id: Optional[UUID] = None
     reason: str  # why normalized / why directional-only — audit trail text
     confidence: ConfidenceLevel
@@ -120,10 +121,12 @@ def normalize_impact(
         return directional_only("conversion record is for a different crop year (stale)")
 
     if conversion.method is ConversionMethod.LINEAR and conversion.multiplier is not None:
-        usd = (magnitude * conversion.multiplier).quantize(Decimal("0.01"))
+        raw = magnitude * conversion.multiplier
+        usd = raw.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         return NormalizationResult(
             status=NormalizationStatus.NORMALIZED,
             usd_per_acre=usd,
+            usd_per_acre_unrounded=raw,
             conversion_multiplier_id=conversion.id,
             reason=(
                 f"{magnitude} {magnitude_unit.value} x multiplier {conversion.multiplier} "

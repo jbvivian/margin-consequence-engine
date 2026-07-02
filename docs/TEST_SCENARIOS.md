@@ -18,6 +18,30 @@ Fixture files live at `/backend/fixtures/<name>.json`.
 
 Soybeans are a legume and fix their own nitrogen — they receive little to no nitrogen fertilizer in practice. An earlier draft of this fixture had soy margin moving down on a nitrogen shock, which would have trained the engine to claim a soybean cost impact that doesn't exist agronomically. The corrected expectation (soy ~neutral, corn bears nearly all the cost, soy favored on rotation) is the one to build and test against.
 
+## v1 deterministic interpretation (river_disruption & july_drought_risk)
+
+The scenario table above describes the *full* economic story; two rows resolve
+to a narrower, honest **v1 deterministic** output, and the fixtures encode that
+narrower output deliberately. Stated here so the docs and the fixtures agree
+(the table describes intent; this is what v1 actually computes):
+
+- **`river_disruption`** — the table's "corn slightly favored (domestic
+  ethanol)" is a narrative nuance that requires exposed/unsold-bushel data v1
+  does not have. In v1 there is **no basis→$/acre conversion** (basis impact
+  depends on marketing position), so both crops are **directional-only** and
+  the **margin map does not move** (Guardrail 2.6). The confirmed basis move
+  still fires the urgency price gate (>$0.15/bu ⇒ High). Rotation effect:
+  **no_change** in v1.
+- **`july_drought_risk`** — the table notes both crops have yield risk, with
+  soybeans at pod fill. v1 has no defensible per-event yield conversion, so
+  both crops are **directional-only** (no dollar figures). The timing gate is
+  **data-driven** (`crop_critical_stages`): a July event is inside corn's
+  critical stage (pollination) ⇒ **corn High**, but soybean pod fill is
+  August ⇒ **soy Low** in July. Rotation effect: **no_change** in v1.
+
+Implementing the fuller table behavior (basis exposure logic, multi-month
+stage windows) is a later-phase enhancement, not a v1 gap.
+
 ## What "passing" means for each fixture
 
 A fixture passes when:

@@ -11,11 +11,31 @@ import pytest
 
 from backend.engine import (
     OPERATING_CAPITAL_BASE_CATEGORIES,
+    CropEconomics,
     compute_crop_economics,
     compute_rotation,
 )
 from backend.enums import LedgerLineCategory, RotationPosture
 from backend.tests.conftest import make_ledger_line
+
+
+def make_econ(code, ret, roi, buffer, yield_="200", price="4.00"):
+    """Construct a CropEconomics directly with controlled return/ROI/buffer, so
+    the risk-adjusted majority vote can be tested on precise signal combos."""
+    return CropEconomics(
+        crop_code=code,
+        expected_yield=Decimal(yield_),
+        smoothed_price=Decimal(price),
+        expected_revenue_per_acre=Decimal("0"),
+        operating_cost_per_acre=Decimal("0"),
+        operating_capital_base=Decimal("1"),
+        total_cost_per_acre=Decimal("0"),
+        impact_adjustment=Decimal("0"),
+        expected_return_per_acre=Decimal(ret),
+        margin_buffer=Decimal(buffer),
+        return_on_operating_capital=Decimal(roi),
+        pivot_distance=None,
+    )
 
 # Golden central-IL 2026 ledgers (mirrors the seeded farmdoc data exactly).
 CORN_LINES = [
@@ -155,7 +175,7 @@ def test_rotation_golden_numbers():
     assert rot.corn.pivot_distance == Decimal("0.33")    # must RISE to cross over
     assert rot.soy.pivot_distance == Decimal("-1.05")    # must FALL to cross over
     assert rot.rotation_posture is RotationPosture.SOY_FAVORED
-    assert rot.risk_adjusted_rotation_posture == "soy_favored (margin, capital efficiency, buffer)"
+    assert rot.risk_adjusted_rotation_posture == "soy_favored (3-0: soy on margin, capital efficiency, buffer)"
     assert rot.soy_corn_price_ratio == Decimal("2.447")
     assert rot.ratio_signal is RotationPosture.CORN_FAVORED
     assert rot.ratio_divergence_flag is True             # cost side moves the rotation
@@ -207,8 +227,37 @@ def test_mixed_posture_is_a_valid_state():
     rot = compute_rotation(corn_custom, soy_custom, **BANDS)
     assert rot.raw_return_spread == Decimal("14.85")      # corn ahead on $/acre
     assert rot.roi_spread < Decimal("-0.01")              # soy ahead on ROI
+    # HEADLINE posture (margin vs ROI) is MIXED — the point of this test.
     assert rot.rotation_posture is RotationPosture.MIXED
-    assert "mixed" in rot.risk_adjusted_rotation_posture
+    # RISK-ADJUSTED adds buffer as a third vote; here soy also wins buffer, so
+    # the majority resolves to soy 2-1 (margin is corn's lone vote).
+    assert rot.risk_adjusted_rotation_posture.startswith("soy_favored (2-1")
+
+
+def test_risk_adjusted_majority_vote_2_1_corn():
+    # margin corn, ROI corn, buffer soy -> corn wins 2-1 (NOT mixed). This is
+    # the H1 fix: the prior code collapsed any dissent to mixed.
+    corn = make_econ("CORN", ret="100", roi="0.20", buffer="100")
+    soy = make_econ("SOY", ret="50", roi="0.10", buffer="150")
+    rot = compute_rotation(corn, soy, **BANDS)
+    assert rot.risk_adjusted_rotation_posture.startswith("corn_favored (2-1")
+    assert "soy on buffer" in rot.risk_adjusted_rotation_posture  # dissent still visible
+
+
+def test_risk_adjusted_majority_vote_2_1_soy():
+    corn = make_econ("CORN", ret="50", roi="0.10", buffer="150")
+    soy = make_econ("SOY", ret="100", roi="0.20", buffer="100")
+    rot = compute_rotation(corn, soy, **BANDS)
+    assert rot.risk_adjusted_rotation_posture.startswith("soy_favored (2-1")
+    assert "corn on buffer" in rot.risk_adjusted_rotation_posture
+
+
+def test_risk_adjusted_mixed_only_on_genuine_tie():
+    # margin corn, ROI soy, buffer neutral -> 1-1 tie -> mixed.
+    corn = make_econ("CORN", ret="100", roi="0.10", buffer="100")
+    soy = make_econ("SOY", ret="50", roi="0.20", buffer="105")  # buffer spread -5, inside band
+    rot = compute_rotation(corn, soy, **BANDS)
+    assert rot.risk_adjusted_rotation_posture.startswith("mixed (1-1")
 
 
 def test_ratio_divergence_quiet_when_aligned():

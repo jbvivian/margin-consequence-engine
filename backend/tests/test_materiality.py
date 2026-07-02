@@ -29,10 +29,11 @@ def _normalized(magnitude: str, multiplier: str = "0.109756"):
 
 FERTILIZER_META = make_driver_metadata("20.0", "USD_PER_ACRE")
 BASIS_META = make_driver_metadata("0.15", "USD_PER_BUSHEL")
-JOBS_META = make_driver_metadata(None, None, default_materiality="Medium (lagged effect)")
-WEATHER_META = make_driver_metadata(
-    None, None, default_materiality="High during critical growth stages; directional-only"
-)
+JOBS_META = make_driver_metadata(None, None, default_urgency="Medium")  # seeded structured fallback
+WEATHER_META = make_driver_metadata(None, None, is_production_risk=True)  # timing-gated
+
+CORN_STAGE = frozenset({7})  # pollination
+SOY_STAGE = frozenset({8})   # pod fill
 
 
 def test_threshold_gate_fires_above():
@@ -63,10 +64,23 @@ def test_price_gate_quiet_below_and_unit_checked():
 
 
 def test_timing_gate_stage_months():
-    assert timing_gate(JULY, "CORN")[0] is True          # pollination
-    assert timing_gate(JULY, "SOY")[0] is False          # pod fill is August
-    assert timing_gate(date(2026, 8, 5), "SOY")[0] is True
-    assert timing_gate(MARCH, "CORN")[0] is False
+    assert timing_gate(JULY, "CORN", CORN_STAGE)[0] is True          # pollination
+    assert timing_gate(JULY, "SOY", SOY_STAGE)[0] is False           # pod fill is August
+    assert timing_gate(date(2026, 8, 5), "SOY", SOY_STAGE)[0] is True
+    assert timing_gate(MARCH, "CORN", CORN_STAGE)[0] is False
+    assert timing_gate(JULY, "CORN", frozenset())[0] is False        # no window => never fires
+
+
+def test_threshold_gate_uses_unrounded_value():
+    # M8: a $/acre impact that rounds DOWN to exactly the threshold must still
+    # cross the gate on its full-precision value (20.004 rounds to 20.00 but is
+    # > 20). Proves the gate reads usd_per_acre_unrounded, not the cents value.
+    conv = make_conversion(multiplier="20.004")
+    res = normalize_impact(Decimal("1"), Unit.USD_PER_TON, conv)
+    assert res.usd_per_acre == Decimal("20.00")            # rounded for display
+    assert res.usd_per_acre_unrounded == Decimal("20.004")  # full precision
+    fired, _ = threshold_gate(res, FERTILIZER_META)         # threshold 20.0
+    assert fired is True
 
 
 def test_urgency_high_via_dollar_gate():
@@ -100,10 +114,16 @@ def test_urgency_medium_via_seeded_lagged_default():
 
 
 def test_urgency_timing_gate_high_only_in_critical_stage():
-    high = assess_urgency(directional_only("no yield conversion"), WEATHER_META, JULY, "CORN")
+    high = assess_urgency(
+        directional_only("no yield conversion"), WEATHER_META, JULY, "CORN",
+        critical_months=CORN_STAGE,
+    )
     assert high.status is UrgencyStatus.HIGH
-    low = assess_urgency(directional_only("no yield conversion"), WEATHER_META, JULY, "SOY")
-    assert low.status is UrgencyStatus.LOW  # soy's window is August, not July
+    low = assess_urgency(
+        directional_only("no yield conversion"), WEATHER_META, JULY, "SOY",
+        critical_months=SOY_STAGE,  # August window — July does not fire
+    )
+    assert low.status is UrgencyStatus.LOW
 
 
 def test_urgency_low_when_nothing_fires():

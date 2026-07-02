@@ -5,12 +5,16 @@ Two clients, deliberately separate:
 - `get_client()`     — service_role key. Bypasses RLS. Used by backend
                         processes that write deterministic engine output
                         (snapshot_writer, event_processor, ingestion workers).
-- `get_anon_client()` — anon/public key. Used wherever code should be held to
-                        the same read access the frontend has (Guardrail 8:
-                        the frontend only ever reads finished snapshots).
+- `get_anon_client()` — anon/publishable key. Row Level Security (migration 10)
+                        grants this role SELECT only, on every table — there is
+                        no anon write policy, so anon INSERT/UPDATE/DELETE are
+                        denied by the database. This is the client whose access
+                        the browser frontend gets; RLS (not convention) is what
+                        holds it to read-only (Guardrail 8). Verified by the
+                        RLS integration tests (test_rls.py).
 
 Never import the service-role client into anything that runs in a browser
-context.
+context — its key bypasses RLS entirely.
 """
 
 from functools import lru_cache

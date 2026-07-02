@@ -33,7 +33,6 @@ from typing import Optional, Sequence
 from uuid import UUID
 
 import psycopg
-from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict
 
 from backend import data_access as da
@@ -42,7 +41,6 @@ from backend.enums import ConfidenceLevel, Direction, DriverCategory, Unit, Urge
 from backend.materiality import UrgencyAssessment, assess_urgency
 from backend.normalization import (
     NormalizationResult,
-    NormalizationStatus,
     directional_only,
     normalize_impact,
 )
@@ -111,6 +109,19 @@ def process_event(
     a test convenience so fixtures can rerun; real events can never be
     reprocessed through this path.
     """
+    # H2/L11 input contract: magnitude is an UNSIGNED size; signal_direction is
+    # the only sign carrier. A negative magnitude would double-negate downstream
+    # (a price-down event raising a return). And magnitude/unit are all-or-nothing.
+    if (magnitude is None) != (magnitude_unit is None):
+        raise ValueError(
+            "magnitude and magnitude_unit must be provided together or both omitted"
+        )
+    if magnitude is not None and magnitude < 0:
+        raise ValueError(
+            f"magnitude must be an unsigned size (got {magnitude}); "
+            "use signal_direction to carry the sign"
+        )
+
     with da.get_conn() as conn:
         event = da.fetch_event(conn, event_id)
         if event.driver_id is None:
@@ -171,6 +182,8 @@ def process_event(
         for code, affects in (("CORN", driver.affects_corn), ("SOY", driver.affects_soy)):
             crop = da.fetch_crop(conn, code)
             in_scope = crop_scope is None or code in crop_scope
+            # Data-driven critical-stage months for this crop (timing gate).
+            critical_months = da.fetch_crop_critical_months(conn, crop.id, region.id, crop_year.id)
 
             if not affects or not in_scope:
                 # Explicit neutral vector: "no impact" is a stated finding.
@@ -233,6 +246,7 @@ def process_event(
                                 conn, event, impact, crop, driver, code,
                                 Direction.NEUTRAL, None, None, False,
                                 ConfidenceLevel.HIGH, norm, metadata, norm.reason,
+                                critical_months=critical_months,
                             )
                         )
                         continue
@@ -258,6 +272,7 @@ def process_event(
                     usd, conv_id, is_dir_only, conf, norm, metadata, reason_note,
                     confirmed_move=confirmed_move,
                     confirmed_move_unit=confirmed_move_unit,
+                    critical_months=critical_months,
                 )
             )
 
@@ -287,6 +302,7 @@ def _persist_vector(
     reason_note: str,
     confirmed_move: Optional[Decimal] = None,
     confirmed_move_unit: Optional[Unit] = None,
+    critical_months: frozenset[int] = frozenset(),
 ) -> CropVectorSummary:
     row = conn.execute(
         """insert into crop_driver_impact_vectors
@@ -308,6 +324,7 @@ def _persist_vector(
             metadata,
             event.event_date,
             crop_code,
+            critical_months=critical_months,
             confirmed_price_move=confirmed_move,
             confirmed_price_move_unit=confirmed_move_unit,
         )

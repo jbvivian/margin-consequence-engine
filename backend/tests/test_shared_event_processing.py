@@ -16,6 +16,8 @@ from decimal import Decimal
 
 import pytest
 
+pytest.importorskip("psycopg")  # L12: keep `-m "not db"` collection working without the DB stack
+
 from backend import data_access as da
 from backend.enums import Direction, Unit
 from backend.event_processor import AlreadyProcessedError, process_event
@@ -115,6 +117,26 @@ def test_reprocessing_is_rejected(clean_processing):
     event, _ = _run(fx)
     with pytest.raises(AlreadyProcessedError, match="Guardrail 2.7"):
         process_event(event.id, **_signal(fx))  # no reprocess_seed
+
+
+def test_negative_magnitude_is_rejected(clean_processing):
+    # H2: magnitude is an unsigned size; a signed-negative entry would
+    # double-negate downstream (a price-down event raising a return).
+    fx = load_fixture("nitrogen_shock")
+    with da.get_conn() as conn:
+        event = da.fetch_event_by_headline(conn, fx["seeded_event_headline_prefix"])
+    with pytest.raises(ValueError, match="unsigned size"):
+        process_event(event.id, Decimal("-200"), Unit.USD_PER_TON, Direction.UP,
+                      reprocess_seed=True)
+
+
+def test_magnitude_without_unit_is_rejected(clean_processing):
+    # L11: magnitude and unit are all-or-nothing.
+    fx = load_fixture("nitrogen_shock")
+    with da.get_conn() as conn:
+        event = da.fetch_event_by_headline(conn, fx["seeded_event_headline_prefix"])
+    with pytest.raises(ValueError, match="together or both omitted"):
+        process_event(event.id, Decimal("200"), None, Direction.UP, reprocess_seed=True)
 
 
 def test_crop_scope_yields_manual_confidence_neutral(clean_processing):

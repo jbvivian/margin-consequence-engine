@@ -62,6 +62,11 @@ from rotation_systems rs, crop_years cy,
         'Manual input'),
        ('posture_neutral_band_roi', 0.01,
         'Engineering default: ROI spreads within +/-1 percentage point are treated as rotation-neutral. Tunable.',
+        'Manual input'),
+       -- Buffer spreads are structurally larger than return spreads, so the
+       -- risk-adjusted buffer signal gets its own band (not the return band).
+       ('posture_neutral_band_buffer', 25.0,
+        'Engineering default: margin-buffer spreads within +/-$25/acre are treated as rotation-neutral for the risk-adjusted buffer signal. Tunable.',
         'Manual input')
      ) as v(ttype, val, src, conf)
 where rs.name = '50/50 Corn-Soybean Rotation' and cy.year = 2026
@@ -272,14 +277,14 @@ join (values
    'Marketing/delivery windows', 'High near delivery', 'High — timing flexibility', 'Medium',
    '["local elevator bids vs futures","barge rate confirmation"]',
    '["futures offsetting move","alternative delivery points"]',
-   'USD_PER_BUSHEL basis move x expected yield',
+   'Directional only in v1 — basis impact depends on unsold/exposed bushels; no per-acre conversion seeded. A confirmed move still triggers the urgency price gate.',
    0.15, 'USD_PER_BUSHEL', 'High if >$0.15/bu basis move (TEST_SCENARIOS river_disruption)', 'Confirmed observation'),
   ('output_price', array['corn_revenue','soybean_revenue'], 'daily', 0,
    'Continuous marketing decisions', 'High', 'High', 'High',
    '["CBOT settlement confirmation","sustained multi-day move vs spot shock"]',
    '["counter-move in the other crop","basis offsetting futures"]',
-   'Smoothed price delta x expected yield', null, null,
-   'Material via smoothed price movement, not single-day spot (Guardrail 2.5/2.6)', 'Confirmed observation'),
+   'Smoothed price delta x expected yield', 0.10, 'USD_PER_BUSHEL',
+   'Material via smoothed price movement, not single-day spot (Guardrail 2.5/2.6); High on confirmed >$0.10/bu move', 'Confirmed observation'),
   ('weather_yield', array['corn_revenue','soybean_revenue'], 'daily', 30,
    'Critical growth stages: corn pollination (~July), soy pod fill (~Aug)', 'Stage-dependent',
    'Low — cannot re-plant late', 'None',
@@ -292,7 +297,7 @@ join (values
    'Medium — alternative routing', 'Low',
    '["USACE river stage data","actual barge rate confirmation","local basis movement"]',
    '["weather forecast for river recovery","alternative transport routes","futures movement offsetting"]',
-   'Via basis: USD_PER_BUSHEL x expected yield',
+   'Directional only in v1 — routes through basis; no per-acre conversion seeded until marketing exposure is known. A confirmed >$0.15/bu basis move still triggers the urgency price gate.',
    0.15, 'USD_PER_BUSHEL', 'High if >$0.15/bu basis impact (TEST_SCENARIOS river_disruption)', 'Confirmed observation'),
   ('trade_exports', array['soybean_revenue','corn_revenue'], 'event', 30,
    'Continuous; soy export share far larger', 'High for soybeans',
@@ -364,6 +369,29 @@ from drivers d, regions r, crop_years cy,
 join crops c on c.code = v.code
 where d.name = 'fuel_diesel'
   and r.name = 'Central Illinois' and r.productivity_tier = 'high' and cy.year = 2026;
+
+-- ---------------------------------------------------------------------------
+-- Structured urgency inputs (migration 12): derived once from the existing
+-- default_materiality prose so behavior is preserved, then read as structured
+-- columns by materiality.py (no more substring-matching at runtime).
+-- ---------------------------------------------------------------------------
+update driver_metadata set default_urgency = 'Medium'
+    where default_materiality ilike '%medium%';
+update driver_metadata set is_production_risk = true
+    where default_materiality ilike '%critical growth stage%';
+
+-- ---------------------------------------------------------------------------
+-- Crop critical-stage calendar (migration 12): data-driven timing gate.
+-- ---------------------------------------------------------------------------
+delete from crop_critical_stages where source like 'SEED:%';
+insert into crop_critical_stages (crop_id, region_id, crop_year_id, stage_name, month, source, confidence)
+select c.id, r.id, cy.id, v.stage, v.mon,
+       'SEED: U of I agronomy — corn pollination ~July, soybean pod fill ~August', 'High confidence'
+from regions r, crop_years cy,
+     (values ('CORN', 'pollination', 7),
+             ('SOY',  'pod_fill',    8)) as v(code, stage, mon)
+join crops c on c.code = v.code
+where r.name = 'Central Illinois' and r.productivity_tier = 'high' and cy.year = 2026;
 
 -- Output-price shocks: confirmed delta_usd_per_bushel -> USD/acre via expected
 -- yield. This IS the revenue ledger math (Expected Revenue = yield x price),
