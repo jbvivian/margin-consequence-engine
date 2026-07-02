@@ -9,6 +9,7 @@ Requires migration 14 (narrative_explanations) to be applied.
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
 pytest.importorskip("psycopg")
 pytest.importorskip("anthropic")
@@ -46,20 +47,29 @@ class _StubResponse:
 
 
 class _StubMessages:
-    def __init__(self, response):
+    def __init__(self, response=None, raises=None):
+        # `raises` models the REAL SDK: messages.parse() validates the response
+        # text inside the call, so truncated/non-conforming output surfaces as
+        # a raised pydantic.ValidationError, not a returned parsed_output=None.
         self._response = response
+        self._raises = raises
         self.calls = []
 
     def parse(self, **kwargs):
         self.calls.append(kwargs)
+        if self._raises is not None:
+            raise self._raises
         return self._response
 
 
 class _StubClient:
     """Quacks like anthropic.Anthropic for the one method the processor uses."""
 
-    def __init__(self, response=None):
-        self.messages = _StubMessages(response or _StubResponse(STUB_OUTPUT))
+    def __init__(self, response=None, raises=None):
+        self.messages = _StubMessages(
+            response if (response is not None or raises is not None) else _StubResponse(STUB_OUTPUT),
+            raises=raises,
+        )
 
 
 def _process_nitrogen_shock():
@@ -162,6 +172,16 @@ def test_narrate_event_covers_all_three_maps(clean_processing):
 def test_reprocessing_cascades_narratives_away(clean_processing):
     event, result = _process_nitrogen_shock()
     narrate_event(event.id, client=_StubClient(), model="stub-model")
+    # Guard against a vacuous pass: prove narratives actually existed before
+    # reprocessing, or "count == 0 after" would hold trivially if narration
+    # had silently stored nothing.
+    with da.get_conn() as conn:
+        before = conn.execute(
+            "select count(*) from narrative_explanations n "
+            "join consequence_maps m on m.id = n.consequence_map_id where m.event_id = %s",
+            (event.id,),
+        ).fetchone()["count"]
+    assert before == 3
     # reprocess: consequence maps are deleted and rebuilt -> narratives must
     # cascade with the old maps, not orphan (the FK is the enforcement)
     _process_nitrogen_shock()
@@ -184,14 +204,30 @@ def test_refusal_and_validation_failure_store_nothing(clean_processing):
     _, result = _process_nitrogen_shock()
     corn_map = _map_by_crop(result, "CORN")
 
-    with pytest.raises(NarrativeGenerationError):
+    # (a) structured refusal with no text block -> parse() returns
+    #     parsed_output=None, stop_reason='refusal'
+    with pytest.raises(NarrativeGenerationError, match="declined"):
         narrate_consequence_map(
             corn_map.id, client=_StubClient(_StubResponse(None, stop_reason="refusal"))
         )
-    with pytest.raises(NarrativeGenerationError):
+    # (b) empty-content stop with no text block -> parsed_output=None
+    with pytest.raises(NarrativeGenerationError, match="no narratable content"):
         narrate_consequence_map(
             corn_map.id, client=_StubClient(_StubResponse(None, stop_reason="end_turn"))
         )
+    # (c) THE REAL SDK PATH: truncated/non-conforming text makes
+    #     messages.parse() raise pydantic.ValidationError from inside the call.
+    #     The layer must convert that to NarrativeGenerationError, not let the
+    #     raw pydantic error escape.
+    real_error = None
+    try:
+        NarrativeOutput.model_validate_json('{"explanation": "only one field"}')
+    except ValidationError as e:
+        real_error = e
+    assert real_error is not None, "expected a real pydantic ValidationError to reuse"
+    with pytest.raises(NarrativeGenerationError, match="did not conform"):
+        narrate_consequence_map(corn_map.id, client=_StubClient(raises=real_error))
+
     with da.get_conn() as conn:
         count = conn.execute(
             "select count(*) from narrative_explanations where consequence_map_id=%s",

@@ -26,6 +26,7 @@ from uuid import UUID
 
 import anthropic
 import psycopg
+from pydantic import ValidationError
 
 from backend import data_access as da
 from backend.config import settings
@@ -160,20 +161,36 @@ def generate_narrative(
             )
         client = anthropic.Anthropic(api_key=settings.anthropic_api_key)
 
-    response = client.messages.parse(
-        model=model,
-        max_tokens=MAX_TOKENS,
-        system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": build_user_message(narrative_input)}],
-        output_format=NarrativeOutput,
-    )
+    try:
+        response = client.messages.parse(
+            model=model,
+            max_tokens=MAX_TOKENS,
+            system=SYSTEM_PROMPT,
+            messages=[{"role": "user", "content": build_user_message(narrative_input)}],
+            output_format=NarrativeOutput,
+        )
+    except ValidationError as e:
+        # messages.parse() validates the response text INSIDE the call
+        # (TypeAdapter.validate_json), so a truncated response (MAX_TOKENS
+        # hit), a plain-text decline, or an extra field raises here — before a
+        # response object ever comes back. Convert to this layer's own error
+        # instead of letting a raw pydantic error escape; truncation is the
+        # usual cause, so name it in the message.
+        raise NarrativeGenerationError(
+            f"model output did not conform to NarrativeOutput for consequence map "
+            f"{narrative_input.consequence_map_id} ({e.error_count()} validation error(s)) — "
+            f"most often the response was truncated at MAX_TOKENS ({MAX_TOKENS})"
+        ) from e
+
     if response.stop_reason == "refusal":
         raise NarrativeGenerationError(
             f"model declined to narrate consequence map {narrative_input.consequence_map_id}"
         )
     if response.parsed_output is None:
+        # Reached only when the model returned no text block to validate (e.g.
+        # an empty-content stop) — parse() had nothing to raise on above.
         raise NarrativeGenerationError(
-            f"response failed NarrativeOutput validation for consequence map "
+            f"model returned no narratable content for consequence map "
             f"{narrative_input.consequence_map_id} (stop_reason={response.stop_reason})"
         )
     return response.parsed_output
@@ -238,7 +255,15 @@ def narrate_event(
     model: str = DEFAULT_MODEL,
 ) -> list[NarrativeExplanationRead]:
     """Narrate all consequence maps for one processed event (2 per-crop +
-    1 rotation rollup)."""
+    1 rotation rollup).
+
+    Three phases so the batch is atomic without pinning a DB transaction open
+    across slow LLM calls: assemble every input on ONE connection (the event,
+    driver, and metadata are shared across the maps, so this is also where the
+    per-map connection churn is avoided), release it during the network calls,
+    then write all narratives in one short transaction — a failure on any map
+    leaves none of this event's narratives written.
+    """
     with da.get_conn() as conn:
         map_ids = [
             r["id"]
@@ -247,9 +272,22 @@ def narrate_event(
                 (event_id,),
             ).fetchall()
         ]
-    if not map_ids:
-        raise LookupError(f"event {event_id} has no consequence maps — process it first")
-    return [narrate_consequence_map(mid, client=client, model=model) for mid in map_ids]
+        if not map_ids:
+            raise LookupError(f"event {event_id} has no consequence maps — process it first")
+        inputs = [assemble_input(conn, mid) for mid in map_ids]
+
+    outputs = [generate_narrative(ni, client=client, model=model) for ni in inputs]
+
+    with da.get_conn() as conn:
+        records = [
+            store_narrative(
+                conn, UUID(ni.consequence_map_id), out,
+                generated_from_hash=input_hash(ni), model_id=model,
+            )
+            for ni, out in zip(inputs, outputs)
+        ]
+        conn.commit()
+        return records
 
 
 def is_stale(conn: psycopg.Connection, consequence_map_id: UUID) -> Optional[bool]:
