@@ -29,7 +29,7 @@ materiality, urgency, or posture, all of which are already decided by code.
 | 7 | Shared Event Processing | ✅ Complete |
 | 8 | Narrative & RAG Layer | ✅ Complete |
 | 9 | Weekly Brief | ✅ Complete |
-| 10 | Demo Hardening | ⬜ Not started — **next** |
+| 10 | Demo Hardening | ✅ Complete (screenshots = manual capture step) |
 
 - **Repo:** [github.com/jbvivian/margin-consequence-engine](https://github.com/jbvivian/margin-consequence-engine) (private), all work merged to `main`. Each phase was built on its own branch (`phase-N-*`) and merged after review — those branches still exist on the remote if you need history, but `main` is current.
 - **Tracker:** `~/Documents/Ag Signals/Master_devp_book_3.xlsx` (external to the repo — 6 sheets: Dashboard, Master Asset List, Build Phases, Claude Code Packages, Test Scenarios, Database Tables). **Close it in Excel before any script tries to write to it** — openpyxl can't write to a locked file, and there's no clean error, just a failure. 90/120 assets marked Done as of this handoff.
@@ -199,12 +199,37 @@ vectors → consequence map → snapshot → (Phase 8+) narrative.
   module docstring: v1 filters the week's signal maps by `generated_at` only
   (single rotation) — a second rotation would need a rotation filter there.
 
+- **P10** — Demo hardening, in four clusters.
+  *Frontend:* `AuditTrail.tsx` (reusable typed source_audit_trail view — used by
+  `WeeklyBrief`), `DataQualityLegend.tsx` (the §9 provenance key on the
+  overview), `ScenarioBadge.tsx` (provenance *indicator* — the weakest snapshot
+  confidence; "indicator only" was the chosen scope, not a dataset switch), plus
+  `SOURCE_TYPE_META`/`sourceTypeMeta` in formatters. Confidence labels (P10-03)
+  were already implemented in Phase 5 and just confirmed.
+  *Automation:* `.github/workflows/` — `run_tests.yml` (pure subset on push/PR
+  with no secrets; full live-DB suite on manual dispatch), `ingest_prices.yml`,
+  `run_engine.yml`. **All schedules are written but commented off** and the
+  ingestion/engine ones are `workflow_dispatch`-only — the chosen posture was
+  "workflows present, schedules OFF." To automate: uncomment the `schedule:`
+  block AND add the repo secrets each workflow's `env:` lists.
+  *Scripts + entrypoint:* `backend/run_engine.py` (engine-only entrypoint —
+  `write_snapshots(today)`, no ingestion/LLM), `scripts/seed_db.sh`,
+  `run_engine_local.sh`, and `reset_db.sh` (**destructive** — `supabase db reset
+  --linked` behind a typed project-ref confirmation; never run it casually — it
+  drops the schema, wiping even the append-only price_observations).
+  `scripts/_run_sql.py` runs a .sql file via psycopg's libpq `exec_` (this
+  machine has no `psql`). `generate_types.sh` predates P10.
+  *Docs:* README rewritten for the hosted-Supabase reality (no local Docker) +
+  a Running section; `docs/DEMO_SCRIPT.md`; `docs/screenshots/` scaffold + guide
+  (actual PNG capture is a manual step).
+
 ## What remains
 
-- **Phase 10 — Demo Hardening.** Audit trail UI polish, data-quality badges,
-  a seeded/live toggle, GitHub Actions (tests, scheduled ingestion, scheduled
-  engine re-run), and `scripts/` (`reset_db.sh`, `seed_db.sh`,
-  `run_engine_local.sh` — `generate_types.sh` already exists from Phase 5).
+- **Nothing blocking** — the MVP build (Phases 0–10) is complete. Open follow-ups
+  are optional: capture the demo screenshots (`docs/screenshots/README.md`
+  lists them), and decide whether to enable the CI cron schedules (add secrets +
+  uncomment). A future second rotation would need the brief's week-signal query
+  to gain a rotation filter (noted in `brief_generator.py`).
 
 ## Key files
 
@@ -223,6 +248,10 @@ vectors → consequence map → snapshot → (Phase 8+) narrative.
 | `backend/tests/conftest.py` | Fixture builders + `clean_processing` (purges test-only rows — extend this, don't bypass it, when adding new event-processing state) |
 | `supabase/migrations/` | 15 migration files, numbered, apply in order |
 | `backend/rag/brief_generator.py` | Weekly brief: assemble structured facts → one LLM call → weekly_briefs + source_audit_trail (P9) |
+| `backend/run_engine.py` | Engine-only entrypoint (`python -m backend.run_engine`) — today's snapshots, no ingestion (P10) |
+| `scripts/` | `seed_db.sh`, `run_engine_local.sh`, `reset_db.sh` (destructive, guarded), `generate_types.sh`, `_run_sql.py` |
+| `.github/workflows/` | CI: `run_tests.yml` (auto), `ingest_prices.yml` + `run_engine.yml` (manual; cron off) |
+| `docs/DEMO_SCRIPT.md` | ~7-min demo walkthrough + brief-generation snippet |
 | `supabase/seed/` | Seed SQL — re-runnable (`ON CONFLICT DO NOTHING` / delete-then-insert patterns) |
 | `frontend/lib/queries.ts` | The *only* place the frontend talks to Supabase |
 | `scripts/generate_types.sh` | Regenerate `frontend/types/database.ts` after any schema change — **run this after any new migration** |
@@ -329,20 +358,18 @@ has been: verify against real behavior, then restore the DB to its honest
 
 ## Immediate next steps
 
-1. Open the tracker (`~/Documents/Ag Signals/Master_devp_book_3.xlsx`) and
-   read Phase 10's actual current asset list on the **Master Asset List**
-   sheet — don't rebuild it from memory of an earlier session. (P9-01..09 are
-   marked Done as of 2026-07-03.)
-2. Phase 10 — Demo Hardening: the `source_audit_trail` UI (P10-01) is the
-   natural first piece — the data is now written per-brief (assumption/event/
-   llm_explanation rows), so the audit view has real content to render. Then
-   data-quality badges, a seeded/live toggle, GitHub Actions (tests +
-   scheduled ingestion + scheduled engine re-run), and the remaining
-   `scripts/` (`reset_db.sh`, `seed_db.sh`, `run_engine_local.sh`).
-3. **Phase 9 left the DB in its honest zero state** — no briefs, no
-   consequence maps, no narratives persisted (the live verification was
-   cleaned up). To see a brief again, process an event (P8 path) and call
-   `brief_generator.generate_brief(rotation_id, crop_year_id, week_start)`;
-   `week_start_for(date.today())` gives the current week's Monday.
-4. Keep the discipline: verify end-to-end against real processed data before
-   marking anything Done, then clean up seed-event + verification rows.
+The core build is done. If picking this up fresh:
+
+1. The DB is in its honest zero state for the processing tables — no briefs,
+   consequence maps, or narratives persisted (all live verification was cleaned
+   up). To bring the demo alive, follow `docs/DEMO_SCRIPT.md`'s "Generating a
+   brief" snippet (process an event → narrate → `generate_brief(...)`), then
+   clean up afterward.
+2. Optional polish still open: capture the demo screenshots
+   (`docs/screenshots/README.md`), and decide whether to enable the CI cron
+   schedules (uncomment the `schedule:` blocks and add the repo secrets each
+   workflow lists).
+3. Keep the discipline that held for every phase: verify against real behavior,
+   then restore the DB to its honest "nothing extra happened" state (check row
+   counts before/after). Broad `where is_seed` deletes trip the auto-mode mass-
+   delete guard — scope cleanups to the specific event id you processed.

@@ -18,36 +18,67 @@ Read in this order before writing or generating any code:
 
 The engine is deterministic before it is articulate. Schema, ledger, deterministic rules, and tests come first. Narrative explanation comes last, and only narrates outputs the deterministic engine already produced.
 
-## Local setup
+## Setup
+
+The database is a **hosted Supabase project** — this repo is already `supabase link`-ed to it, and there is no local Postgres/Docker stack (everything runs against the hosted DB).
 
 ```bash
 cp .env.example .env
-# fill in .env — see comments inline for what's needed at which build phase
+# fill in .env — DATABASE_URL, SUPABASE_URL/keys, and the ingestion + LLM API
+# keys (annotated inline by the phase that first needs each one).
 
-# local Postgres + pgvector via Supabase CLI (recommended for dev):
-supabase init
-supabase start
-# prints DATABASE_URL / SUPABASE_URL / keys — copy into .env
+# Python (backend): install into the interpreter you'll actually run
+pip install -r backend/requirements.txt
 
-# apply migrations once they exist (Phase 1 onward):
-# supabase db push
+# Frontend
+cd frontend && npm install
 ```
 
-Nothing above is required before Phase 0 (this doc set) is committed. Database setup matters starting Phase 1.
+## Running it
+
+```bash
+# Backend tests — full suite hits the live DB (~3 min); pure subset is instant
+python3 -m pytest backend/tests -q
+python3 -m pytest backend/tests -m "not db" -q
+
+# Recompute today's margin snapshots (deterministic engine only)
+./scripts/run_engine_local.sh
+
+# Full ingestion pipeline (workers → derived metrics → engine re-run)
+python3 -m backend.ingestion.run_all
+
+# Seed baseline data (re-runnable); add --with-test-events for the demo events
+./scripts/seed_db.sh
+
+# Regenerate frontend types after any migration
+./scripts/generate_types.sh
+
+# Reset the hosted DB (DESTRUCTIVE — guarded by a typed confirmation)
+./scripts/reset_db.sh
+
+# Frontend dev server
+cd frontend && npm run dev
+```
+
+CI lives in `.github/workflows/`: `run_tests.yml` runs the pure suite on every push (the DB suite on manual dispatch); `ingest_prices.yml` and `run_engine.yml` are manual-dispatch only (their cron schedules are written but commented off — enable them and add the repo secrets to automate).
 
 ## Build status
 
-Tracked in the project's master asset list / dashboard (external to this repo). Current phase: **0 — Architecture Guardrails**, wrapping up with this doc set.
+Phases 0–10 complete: schema + seed, deterministic engine, tests, snapshot UI, ingestion workers, shared event processing, the LLM narrative layer, the weekly brief generator, and demo hardening. Detailed status lives in `HANDOFF.md` and the external master asset tracker.
 
-## Repo layout (target — not all present yet)
+## Repo layout
 
 ```
-/docs                   This documentation set
-/supabase/migrations    SQL migrations (00_extensions.sql … 07_briefing_schema.sql) — Phase 1
-/supabase/seed          Seed data (central IL corn/soy ledgers, test events) — Phase 1
-/backend                Pydantic schemas, deterministic engine, fixtures, ingestion workers
+/docs                   Design docs (guardrails, data dictionary, sources, scenarios, sequence)
+/supabase/migrations    SQL migrations 00–15, applied in order
+/supabase/seed          Seed data (central IL corn/soy ledgers, test events) — re-runnable
+/backend                Pydantic schemas, deterministic engine, ingestion, entrypoints
+/backend/rag            The LLM boundary: narrative layer (Phase 8) + weekly brief (Phase 9)
 /backend/fixtures       Test scenario fixtures (see docs/TEST_SCENARIOS.md)
-/frontend               Minimal UI reading snapshots only — Phase 5
+/backend/tests          Pure (no-DB) + live-DB integration tests
+/frontend               Next.js UI — reads deterministic snapshots only, never computes margin
+/scripts                seed / reset / run-engine / generate-types helpers
+/.github/workflows      CI: tests, scheduled ingestion, scheduled engine (schedules off by default)
 .env.example            Required environment variables, annotated by build phase
 ```
 
