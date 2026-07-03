@@ -198,13 +198,14 @@ def test_store_writes_brief_and_audit_trail_then_rolls_back(clean_processing):
 
         conn.rollback()  # never persist a brief for the real current week
 
-    # prove the rollback held: no brief exists for this (rotation, week)
+    # prove the rollback held: the exact row we stored is gone. (Assert on this
+    # brief's id, not a count for the week — a separately-generated demo brief
+    # for the current week is unrelated and must not fail this test.)
     with da.get_conn() as conn:
-        leftover = conn.execute(
-            "select count(*) from weekly_briefs where rotation_id=%s and week_start=%s",
-            (rotation_id, ws),
-        ).fetchone()["count"]
-    assert leftover == 0
+        persisted = conn.execute(
+            "select 1 from weekly_briefs where id=%s", (brief.id,)
+        ).fetchone()
+    assert persisted is None
 
 
 def test_refusal_and_validation_failure_store_nothing(clean_processing):
