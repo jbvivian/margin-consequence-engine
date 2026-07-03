@@ -1,3 +1,4 @@
+import { AuditTrail } from "@/components/AuditTrail";
 import { confidenceStyle, formatDate, formatDateTime } from "@/lib/formatters";
 import type { SourceAuditTrail, WeeklyBrief as WeeklyBriefRow } from "@/lib/types";
 
@@ -44,22 +45,7 @@ export function WeeklyBrief({ brief, auditTrail }: WeeklyBriefProps) {
       <Section title="Countervailing signals" content={brief.countervailing_section} />
       <Section title="Watch next week" content={brief.watch_next_section} />
 
-      <section className="mt-5 border-t border-slate-100 pt-4">
-        <h2 className="text-sm font-semibold text-slate-600">Source audit trail</h2>
-        {auditTrail.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-400">No audit trail entries recorded.</p>
-        ) : (
-          <ul className="mt-2 space-y-1 text-xs text-slate-500">
-            {auditTrail.map((a) => (
-              <li key={a.id}>
-                <span className="font-medium">{a.source_type}</span>
-                {a.used_for ? ` — ${a.used_for}` : ""}
-                {a.confidence ? ` (${a.confidence})` : ""}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <AuditTrail entries={auditTrail} />
     </div>
   );
 }

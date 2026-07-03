@@ -1,0 +1,36 @@
+name: ingest prices
+
+# P10-06. Runs the automated ingestion workers (USDA AMS grain bids, EIA diesel,
+# FRED interest rate, USDM drought), recomputes derived metrics, and re-runs the
+# engine so snapshots reflect the new raw data — i.e. `backend.ingestion.run_all`.
+#
+# MANUAL ONLY for now: this writes to the shared hosted database, so the cron
+# schedule below is intentionally left commented out. To turn on daily
+# automation, uncomment the `schedule` block AND set the repo secrets listed
+# under `env`. Individual worker failures are tolerated (see run_all.py) — a
+# missing key never blocks the others.
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "0 12 * * *"  # 12:00 UTC daily — uncomment to enable
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      EIA_API_KEY: ${{ secrets.EIA_API_KEY }}
+      FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+      USDA_AMS_API_KEY: ${{ secrets.USDA_AMS_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install deps
+        run: pip install -r backend/requirements.txt
+      - name: Run ingestion + engine re-run
+        run: python -m backend.ingestion.run_all

@@ -1,0 +1,48 @@
+name: tests
+
+# P10-05. The pure (no-DB) subset runs on every push/PR with no secrets — it is
+# the always-green gate. The full suite hits the live Supabase DB, so it only
+# runs on manual dispatch and needs repo secrets (see the `full` job).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  pure:
+    name: pure tests (no DB, no secrets)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install deps
+        run: pip install -r backend/requirements.txt pytest
+      - name: Run pure tests
+        run: python -m pytest backend/tests -m "not db" -q
+
+  full:
+    name: full suite (live DB)
+    # DB tests write to the shared hosted project, so never run them
+    # automatically on every push — only when a maintainer dispatches this
+    # workflow. Requires these repo secrets to be set:
+    #   DATABASE_URL, SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY,
+    #   ANTHROPIC_API_KEY
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install deps
+        run: pip install -r backend/requirements.txt pytest
+      - name: Run full suite
+        run: python -m pytest backend/tests -q

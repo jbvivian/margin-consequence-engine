@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { DataQualityLegend } from "@/components/DataQualityLegend";
 import { DriverPressureBoard } from "@/components/DriverPressureBoard";
 import { MarginMap } from "@/components/MarginMap";
+import { ScenarioBadge } from "@/components/ScenarioBadge";
 import { formatDate } from "@/lib/formatters";
 import { getLatestRotationOverview, getRecentEventsWithVectors, getRecentWeeklyBriefs } from "@/lib/queries";
 
@@ -18,7 +20,14 @@ export default async function OverviewPage() {
         <p className="mt-1 text-sm text-slate-500">
           50/50 corn/soybean rotation, central Illinois high-productivity farmland.
         </p>
+        {overview && (
+          <div className="mt-3">
+            <ScenarioBadge corn={overview.corn} soy={overview.soy} />
+          </div>
+        )}
       </div>
+
+      <DataQualityLegend />
 
       {overview ? (
         <MarginMap corn={overview.corn} soy={overview.soy} rotation={overview.rotation} />

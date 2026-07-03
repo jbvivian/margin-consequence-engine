@@ -177,6 +177,37 @@ export function confidenceStyle(value: string | null | undefined): string {
   return CONFIDENCE_STYLES[value ?? ""] ?? "bg-slate-100 text-slate-600 border-slate-300";
 }
 
+/**
+ * source_audit_trail.source_type — the provenance vocabulary (Guardrail §9).
+ * The column is free text, but the writers only emit these values
+ * (backend/enums.py SourceAuditType). `assumption` is the bucket the brief
+ * writer uses for a deterministic snapshot-derived figure (there is no
+ * `snapshot` source_type — see HANDOFF.md), so its label names that role. The
+ * `nature` field is exactly what the demo must distinguish: real vs
+ * deterministic vs LLM-generated (Guardrail §9).
+ */
+export const SOURCE_TYPE_META: Record<
+  string,
+  { label: string; className: string; nature: "real" | "deterministic" | "llm" }
+> = {
+  observation: { label: "Observation", className: "bg-emerald-100 text-emerald-800 border-emerald-300", nature: "real" },
+  event: { label: "Event", className: "bg-sky-100 text-sky-800 border-sky-300", nature: "real" },
+  conversion: { label: "Conversion", className: "bg-teal-100 text-teal-800 border-teal-300", nature: "deterministic" },
+  driver: { label: "Driver", className: "bg-slate-100 text-slate-700 border-slate-300", nature: "deterministic" },
+  assumption: { label: "Assumption / snapshot", className: "bg-violet-100 text-violet-800 border-violet-300", nature: "deterministic" },
+  llm_explanation: { label: "LLM explanation", className: "bg-fuchsia-100 text-fuchsia-800 border-fuchsia-300", nature: "llm" },
+};
+
+export function sourceTypeMeta(value: string | null | undefined) {
+  return (
+    SOURCE_TYPE_META[value ?? ""] ?? {
+      label: value ?? "—",
+      className: "bg-slate-100 text-slate-600 border-slate-300",
+      nature: "deterministic" as const,
+    }
+  );
+}
+
 export function formatDirection(value: string | null | undefined): string {
   switch (value) {
     case "up":
