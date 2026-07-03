@@ -1292,6 +1292,9 @@ export type Database = {
           executive_summary: string | null
           generated_at: string
           id: string
+          input_hash: string | null
+          model_id: string | null
+          prompt_version: string | null
           rotation_id: string | null
           rotation_section: string | null
           soy_section: string | null
@@ -1307,6 +1310,9 @@ export type Database = {
           executive_summary?: string | null
           generated_at?: string
           id?: string
+          input_hash?: string | null
+          model_id?: string | null
+          prompt_version?: string | null
           rotation_id?: string | null
           rotation_section?: string | null
           soy_section?: string | null
@@ -1322,6 +1328,9 @@ export type Database = {
           executive_summary?: string | null
           generated_at?: string
           id?: string
+          input_hash?: string | null
+          model_id?: string | null
+          prompt_version?: string | null
           rotation_id?: string | null
           rotation_section?: string | null
           soy_section?: string | null
