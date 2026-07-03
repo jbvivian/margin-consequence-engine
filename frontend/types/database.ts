@@ -769,6 +769,56 @@ export type Database = {
           },
         ]
       }
+      narrative_explanations: {
+        Row: {
+          confidence_caveats: string
+          consequence_map_id: string
+          explanation: string
+          generated_at: string
+          id: string
+          input_hash: string
+          model_id: string
+          prompt_version: string
+          what_could_offset_it: string
+          what_to_watch_next: string
+          why_it_matters: string
+        }
+        Insert: {
+          confidence_caveats: string
+          consequence_map_id: string
+          explanation: string
+          generated_at?: string
+          id?: string
+          input_hash: string
+          model_id: string
+          prompt_version: string
+          what_could_offset_it: string
+          what_to_watch_next: string
+          why_it_matters: string
+        }
+        Update: {
+          confidence_caveats?: string
+          consequence_map_id?: string
+          explanation?: string
+          generated_at?: string
+          id?: string
+          input_hash?: string
+          model_id?: string
+          prompt_version?: string
+          what_could_offset_it?: string
+          what_to_watch_next?: string
+          why_it_matters?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "narrative_explanations_consequence_map_id_fkey"
+            columns: ["consequence_map_id"]
+            isOneToOne: true
+            referencedRelation: "consequence_maps"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       price_derived_metrics: {
         Row: {
           calculated_at: string

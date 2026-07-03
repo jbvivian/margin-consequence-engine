@@ -607,3 +607,39 @@ class SourceAuditTrailCreate(CreateModel):
     source_url: Optional[str] = None
     used_for: Optional[str] = None
     confidence: Optional[ConfidenceLevel] = None
+
+
+# =============================================================================
+# 14_narrative_explanations.sql (Phase 8 — Narrative & RAG layer)
+# =============================================================================
+
+
+class NarrativeExplanationRead(ORMModel):
+    """LLM-generated narration of one consequence map. Deliberately carries
+    NO deterministic fields (urgency/severity/direction/dollars) — those live
+    solely on consequence_maps (Guardrail 2.11); this row is prose plus
+    provenance."""
+
+    id: UUID
+    consequence_map_id: UUID
+    explanation: str
+    why_it_matters: str
+    what_could_offset_it: str
+    what_to_watch_next: str
+    confidence_caveats: str
+    model_id: str
+    prompt_version: str
+    input_hash: str
+    generated_at: datetime
+
+
+class NarrativeExplanationCreate(CreateModel):
+    consequence_map_id: UUID
+    explanation: str
+    why_it_matters: str
+    what_could_offset_it: str
+    what_to_watch_next: str
+    confidence_caveats: str
+    model_id: str
+    prompt_version: str
+    input_hash: str
