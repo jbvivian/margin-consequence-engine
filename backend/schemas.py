@@ -570,6 +570,12 @@ class WeeklyBriefRead(ORMModel):
     countervailing_section: Optional[str] = None
     watch_next_section: Optional[str] = None
     confidence: ConfidenceLevel = ConfidenceLevel.SEEDED
+    # Provenance (migration 15) — null until prose is generated. Mirrors the
+    # narrative_explanations triple: which model, which prompt template, and a
+    # hash of the frozen BriefInput the prose explains (staleness signal).
+    model_id: Optional[str] = None
+    prompt_version: Optional[str] = None
+    input_hash: Optional[str] = None
     generated_at: datetime
 
 
@@ -585,6 +591,9 @@ class WeeklyBriefCreate(CreateModel):
     countervailing_section: Optional[str] = None
     watch_next_section: Optional[str] = None
     confidence: ConfidenceLevel = ConfidenceLevel.SEEDED
+    model_id: Optional[str] = None
+    prompt_version: Optional[str] = None
+    input_hash: Optional[str] = None
 
 
 class SourceAuditTrailRead(ORMModel):

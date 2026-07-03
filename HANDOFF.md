@@ -28,12 +28,12 @@ materiality, urgency, or posture, all of which are already decided by code.
 | 6 | First Ingestion Workers | ✅ Complete |
 | 7 | Shared Event Processing | ✅ Complete |
 | 8 | Narrative & RAG Layer | ✅ Complete |
-| 9 | Weekly Brief | ⬜ Not started — **next** |
-| 10 | Demo Hardening | ⬜ Not started |
+| 9 | Weekly Brief | ✅ Complete |
+| 10 | Demo Hardening | ⬜ Not started — **next** |
 
 - **Repo:** [github.com/jbvivian/margin-consequence-engine](https://github.com/jbvivian/margin-consequence-engine) (private), all work merged to `main`. Each phase was built on its own branch (`phase-N-*`) and merged after review — those branches still exist on the remote if you need history, but `main` is current.
 - **Tracker:** `~/Documents/Ag Signals/Master_devp_book_3.xlsx` (external to the repo — 6 sheets: Dashboard, Master Asset List, Build Phases, Claude Code Packages, Test Scenarios, Database Tables). **Close it in Excel before any script tries to write to it** — openpyxl can't write to a locked file, and there's no clean error, just a failure. 90/120 assets marked Done as of this handoff.
-- **Tests:** 114/114 passing. `python3 -m pytest backend/tests -q` from repo root (~2.5min; hits the live hosted DB). `python3 -m pytest backend/tests -m "not db" -q` runs the 64 pure ones with no DB in under a second. **`python3` gotcha, concretely:** the interpreter with the project deps is `/opt/anaconda3/bin/python3` — a shell whose PATH wasn't initialized by `.zshrc`'s conda hook resolves `python3` to the system one, which has nothing installed.
+- **Tests:** 127/127 passing. `python3 -m pytest backend/tests -q` from repo root (~3min; hits the live hosted DB). `python3 -m pytest backend/tests -m "not db" -q` runs the 74 pure ones with no DB in under a second. **`python3` gotcha, concretely:** the interpreter with the project deps is `/opt/anaconda3/bin/python3` — a shell whose PATH wasn't initialized by `.zshrc`'s conda hook resolves `python3` to the system one, which has nothing installed.
 - **Database:** hosted Supabase, project `margin-consequence-engine`, ref `vtgshxtmwfyymammaigh`, region us-east-2, Postgres 17.6. Linked (`supabase link` already run in this repo).
 
 ## Architecture at a glance
@@ -175,14 +175,32 @@ vectors → consequence map → snapshot → (Phase 8+) narrative.
   Note: migration history needed `supabase migration repair --status
   applied 11 12 13` first — those were applied out-of-band earlier and the
   history table didn't know.
+- **P9** — `backend/rag/brief_{contract,prompt,generator}.py`: the SECOND (and
+  last) LLM boundary, deliberately identical in shape to P8.
+  `brief_contract.py` (frozen `BriefInput` restating rotation/crop snapshot
+  figures + the week's already-classified signals with their P8 narratives
+  riding along; `BriefOutput` = six prose sections, `extra="forbid"`),
+  `brief_prompt.py` (versioned, `BRIEF_PROMPT_VERSION`), `brief_generator.py`
+  (assemble → one `messages.parse()` on `claude-opus-4-8` → store ONLY into
+  `weekly_briefs` + `source_audit_trail`). **The engine stays deterministic
+  before articulate:** `top_signals` (ranked by urgency, then numeric-over-
+  directional, then $ size) and the overall `confidence` label (the *weakest*
+  crop-snapshot confidence) are computed in Python — the LLM writes prose only,
+  and `BriefOutput` has no field a posture/dollar/urgency/ranking could occupy.
+  Migration 15 adds the provenance triple (`model_id`/`prompt_version`/
+  `input_hash`) to `weekly_briefs`, symmetric with migration 14. Verified live
+  end-to-end on the current week: every numeric token in the generated prose
+  traced back to a structured input (snapshot figures, the 21.95 $/acre
+  normalization, the $0 soy nitrogen line, the ±10.0/±0.01 posture bands from
+  `summary_status`), rendered correctly in `/briefs/[id]` and the overview
+  list, then all seed-event rows + the verification brief were cleaned back to
+  0. Regeneration replaces (delete + insert under
+  `unique(rotation_id, week_start)`; audit rows cascade). Scope note in the
+  module docstring: v1 filters the week's signal maps by `generated_at` only
+  (single rotation) — a second rotation would need a rotation filter there.
 
 ## What remains
 
-- **Phase 9 — Weekly Brief** (`/backend/rag/brief_generator.py`,
-  `weekly_briefs` + `source_audit_trail` tables — both still at 0 rows).
-  Built from structured data, not raw articles; the frontend already has
-  `WeeklyBrief.tsx` and `/briefs/[id]` wired up and tested against the empty
-  state, ready to receive real content.
 - **Phase 10 — Demo Hardening.** Audit trail UI polish, data-quality badges,
   a seeded/live toggle, GitHub Actions (tests, scheduled ingestion, scheduled
   engine re-run), and `scripts/` (`reset_db.sh`, `seed_db.sh`,
@@ -203,7 +221,8 @@ vectors → consequence map → snapshot → (Phase 8+) narrative.
 | `backend/snapshot_writer.py` | Sole writer of `crop_margin_snapshots`/`rotation_margin_snapshots` |
 | `backend/ingestion/run_all.py` | Orchestrator for all 4 automated workers + derived metrics + engine re-run |
 | `backend/tests/conftest.py` | Fixture builders + `clean_processing` (purges test-only rows — extend this, don't bypass it, when adding new event-processing state) |
-| `supabase/migrations/` | 14 migration files, numbered, apply in order |
+| `supabase/migrations/` | 15 migration files, numbered, apply in order |
+| `backend/rag/brief_generator.py` | Weekly brief: assemble structured facts → one LLM call → weekly_briefs + source_audit_trail (P9) |
 | `supabase/seed/` | Seed SQL — re-runnable (`ON CONFLICT DO NOTHING` / delete-then-insert patterns) |
 | `frontend/lib/queries.ts` | The *only* place the frontend talks to Supabase |
 | `scripts/generate_types.sh` | Regenerate `frontend/types/database.ts` after any schema change — **run this after any new migration** |
@@ -260,6 +279,18 @@ against the hosted project.
   data needs cleaning up, it has to be genuinely temporary rows in a
   protected date range (`TEST_SNAPSHOT_DATES` in `conftest.py`), not
   observations.
+- **`source_audit_trail.source_type` has no `snapshot`/`deterministic` value**
+  (the enum is `observation/conversion/driver/event/assumption/llm_explanation`
+  — closed in `enums.SourceAuditType`, but the DB column is free text with no
+  CHECK). The brief writer (P9) logs snapshot-derived margin figures as
+  **`assumption`** — the closest existing bucket for a deterministic derived
+  result — carrying the snapshot's own confidence label (so a Seeded/Normalized
+  snapshot shows up honestly as such), with `snapshot_id` set. Real external
+  events are `event` rows (with `source_url` + `event_confidence`); the LLM
+  prose is one `llm_explanation` row. Phase 10's audit UI should read
+  `source_type` + `confidence` together, not treat `assumption` as "guess." If
+  a genuine `snapshot`/`derived_metric` type is ever wanted, adding it is a
+  deliberate enum + code change, not a silent string.
 - **The Excel tracker locks the file** — always check for a `~$...xlsx` lock
   file (or just ask the user to confirm it's closed) before trying to write
   to it with openpyxl. There's no graceful error, just a failure.
@@ -299,17 +330,19 @@ has been: verify against real behavior, then restore the DB to its honest
 ## Immediate next steps
 
 1. Open the tracker (`~/Documents/Ag Signals/Master_devp_book_3.xlsx`) and
-   read Phase 9's actual current asset list on the **Master Asset List**
-   sheet — don't rebuild it from memory of an earlier session.
-2. Phase 9 builds `/backend/rag/brief_generator.py` writing to
-   `weekly_briefs` + `source_audit_trail` (both still 0 rows). The brief is
-   generated from structured data — snapshots, consequence maps, and the
-   Phase 8 narratives — never raw articles. Reuse Phase 8's pattern: a
-   frozen input contract + `extra="forbid"` output + provenance columns;
-   don't invent a second, looser LLM boundary.
-3. The frontend's `WeeklyBrief.tsx` and `/briefs/[id]` are already wired and
-   tested against the empty state — verify in-browser once real briefs
-   exist (that's how Phase 5 caught a real sign-display bug).
-4. Verify end-to-end against real processed data before marking anything
-   Done, and clean up seed-event rows afterwards (the discipline that held
-   for every prior phase).
+   read Phase 10's actual current asset list on the **Master Asset List**
+   sheet — don't rebuild it from memory of an earlier session. (P9-01..09 are
+   marked Done as of 2026-07-03.)
+2. Phase 10 — Demo Hardening: the `source_audit_trail` UI (P10-01) is the
+   natural first piece — the data is now written per-brief (assumption/event/
+   llm_explanation rows), so the audit view has real content to render. Then
+   data-quality badges, a seeded/live toggle, GitHub Actions (tests +
+   scheduled ingestion + scheduled engine re-run), and the remaining
+   `scripts/` (`reset_db.sh`, `seed_db.sh`, `run_engine_local.sh`).
+3. **Phase 9 left the DB in its honest zero state** — no briefs, no
+   consequence maps, no narratives persisted (the live verification was
+   cleaned up). To see a brief again, process an event (P8 path) and call
+   `brief_generator.generate_brief(rotation_id, crop_year_id, week_start)`;
+   `week_start_for(date.today())` gives the current week's Monday.
+4. Keep the discipline: verify end-to-end against real processed data before
+   marking anything Done, then clean up seed-event + verification rows.
