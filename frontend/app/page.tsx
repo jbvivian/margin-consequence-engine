@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DataQualityLegend } from "@/components/DataQualityLegend";
 import { DriverPressureBoard } from "@/components/DriverPressureBoard";
 import { MarginMap } from "@/components/MarginMap";
 import { formatDate } from "@/lib/formatters";
@@ -19,6 +20,8 @@ export default async function OverviewPage() {
           50/50 corn/soybean rotation, central Illinois high-productivity farmland.
         </p>
       </div>
+
+      <DataQualityLegend />
 
       {overview ? (
         <MarginMap corn={overview.corn} soy={overview.soy} rotation={overview.rotation} />
