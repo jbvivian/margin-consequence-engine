@@ -248,7 +248,7 @@ join (values
    'Fall through spring pre-plant purchase window', 'High before N purchase lock-in',
    'High — can switch products/timing/rate', 'Low — mostly committed',
    '["corn futures movement","local corn cash bids","natural gas price movement","fertilizer inventory levels"]',
-   '["nitrogen already prepaid","natural gas price falling","fertilizer inventory high","soybean relative margin resilience"]',
+   '["nitrogen already prepaid","natural gas price falling","fertilizer inventory high"]',
    'USD_PER_TON -> USD_PER_ACRE via conversion_multipliers (application rate)',
    20.0, 'USD_PER_ACRE', 'High if >$20/acre normalized impact (TEST_SCENARIOS nitrogen_shock)', 'Confirmed observation'),
   ('fuel_diesel', array['diesel_fuel','drying'], 'weekly', 14,

@@ -75,19 +75,22 @@ def test_working_capital_check_is_structural_and_always_supports(db_conn):
 
 
 @pytest.mark.db
-def test_fertilizer_check_is_structural_and_always_supports(db_conn):
-    # Soy's nitrogen ledger line is $0 (legume) — structural, always evaluable.
+def test_fertilizer_checks_all_stay_unevaluated(db_conn):
+    # The fertilizer driver has NO evaluator: its old "soybean relative margin
+    # resilience" check was a tautology (soy N is $0 by biology, not by market
+    # condition — a check with one reachable verdict) and was removed. Soy's
+    # zero nitrogen exposure is already carried by its explicit-NEUTRAL impact
+    # vector, not faked here as an "evaluated" countervailing finding.
     region = da.fetch_region(db_conn, "Central Illinois", "high")
     cy = da.fetch_crop_year(db_conn, 2026)
     driver = da.fetch_driver(db_conn, "fertilizer")
     meta = da.fetch_driver_metadata(db_conn, driver.id)
 
     checks = evaluate_checks_for_driver(db_conn, driver, meta, region.id, cy.id)
-    target = next(c for c in checks if c.description == "soybean relative margin resilience")
-    assert target.state is CheckState.SUPPORTS
-    assert "$0" in target.evidence
-    others = [c for c in checks if c.description != target.description]
-    assert others and all(c.state is CheckState.UNEVALUATED for c in others)
+    assert checks, "fertilizer should still carry its seeded (unevaluated) checks"
+    assert all(c.state is CheckState.UNEVALUATED for c in checks)
+    # the tautological check is gone entirely, not merely downgraded
+    assert all(c.description != "soybean relative margin resilience" for c in checks)
 
 
 @pytest.mark.db

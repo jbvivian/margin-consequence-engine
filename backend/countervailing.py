@@ -28,7 +28,7 @@ import psycopg
 from pydantic import BaseModel, ConfigDict
 
 from backend.engine import OPERATING_CAPITAL_BASE_CATEGORIES
-from backend.enums import Direction, LedgerLineCategory
+from backend.enums import Direction
 from backend.schemas import DriverMetadataRead, DriverRead
 
 
@@ -92,28 +92,14 @@ def _evaluate_working_capital_intensity(
     )
 
 
-def _evaluate_soybean_nitrogen_resilience(
-    conn: psycopg.Connection, region_id, crop_year_id
-) -> Optional[CountervailingCheck]:
-    """'soybean relative margin resilience' (fertilizer driver). Structural —
-    soybeans are a legume and fix their own nitrogen, reflected in the seeded
-    ledger as an explicit $0 nitrogen line. Always evaluable, no ingestion
-    dependency."""
-    row = conn.execute(
-        """select l.amount_per_acre from enterprise_ledger_lines l
-           join enterprise_ledgers led on led.id = l.ledger_id
-           join crops c on c.id = led.crop_id
-           where c.code = 'SOY' and led.region_id = %s and led.crop_year_id = %s
-             and l.category = %s""",
-        (region_id, crop_year_id, LedgerLineCategory.NITROGEN.value),
-    ).fetchone()
-    if row is None:
-        return None
-    return CountervailingCheck(
-        description="soybean relative margin resilience",
-        state=CheckState.SUPPORTS if row["amount_per_acre"] == 0 else CheckState.REFUTES,
-        evidence=f"soy nitrogen ledger line is ${row['amount_per_acre']}/acre",
-    )
+# NOTE: there is deliberately NO fertilizer/soybean-nitrogen evaluator. Soy's
+# nitrogen ledger line is $0 by biology (a legume fixes its own nitrogen), not
+# by any market condition — so a "check" comparing it to 0 has only one
+# reachable verdict and is a tautology, not a countervailing signal (the same
+# "comparing a value to itself" bug class flagged elsewhere in this file's
+# history). The real, honest expression of "soy has no nitrogen exposure" is
+# already carried by soy's impact vector being explicit-NEUTRAL at High
+# (structural) confidence — it does not belong in the countervailing set.
 
 
 def _evaluate_output_price_countermove(
@@ -185,10 +171,6 @@ def evaluate_checks_for_driver(
 
     if driver.name == "interest_working_capital":
         result = _evaluate_working_capital_intensity(conn, region_id, crop_year_id)
-        if result:
-            evaluated_by_text[result.description] = result
-    elif driver.name == "fertilizer":
-        result = _evaluate_soybean_nitrogen_resilience(conn, region_id, crop_year_id)
         if result:
             evaluated_by_text[result.description] = result
     elif driver.name == "output_price" and moved_crop_code and moved_direction and as_of:
